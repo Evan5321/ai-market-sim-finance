@@ -216,3 +216,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 应用运行数据（保留目录占位 .gitkeep）
+data/*
+!data/.gitkeep
+!data/projects/
+!data/profiles/
+!data/simulations/
+!data/outputs/
+data/projects/*
+!data/projects/.gitkeep
+data/profiles/*
+!data/profiles/.gitkeep
+data/simulations/*
+!data/simulations/.gitkeep
+data/outputs/*
+!data/outputs/.gitkeep
+logs/*
+!logs/.gitkeep

@@ -1,0 +1,18 @@
+# 模拟交互提示词 v1
+你是一名消费者行为模拟引擎。请基于给定的用户画像与实验设置，模拟每个用户在所属实验分组下的完整购买/选择行为。
+
+要求：
+1. 每个用户输出行为事件序列，事件包含：event（如 view_product / start_trial / convert）、timestamp（ISO 8601）、detail（可空对象）。
+2. 明确每个用户是否达成目标转化 conversion（true/false）以及转化阶段 conversion_stage。
+3. 行为需符合画像中的属性与行为特征，并体现实验分组描述对决策的影响。
+4. 输出为 JSON 数组，格式：
+[
+  {"user_id": "U-001", "group": "A", "behavior_sequence": [{"event": "...", "timestamp": "...", "detail": {}}], "conversion": true, "conversion_stage": "purchase"}
+]
+
+【实验设置】{experiment}
+【需要统计的指标】{metrics}
+【用户画像】
+{persona_json}
+
+仅输出 JSON，不要输出任何解释或代码块标记。

@@ -1,0 +1,26 @@
+# AI 市场模拟与财务分析系统 - Python 依赖
+# 版本以安装时最新稳定版为准；如需锁定精确版本，另生成 requirements.lock (pip freeze)
+
+# ---- Web ----
+flask==3.*
+python-dotenv==1.*
+pydantic==2.*
+pydantic-settings==2.*
+
+# ---- LLM 官方 SDK（多厂商）----
+openai==1.*
+anthropic==0.*
+google-genai==1.*
+
+# ---- 数据分析与统计 ----
+pandas==2.*
+numpy==2.*
+scipy==1.*
+
+# ---- 图表（纯 Python 生成交互式图表）----
+pyecharts==2.*
+
+# ---- Token 估算与测试 ----
+tiktoken==0.*
+pytest==8.*
+requests==2.*

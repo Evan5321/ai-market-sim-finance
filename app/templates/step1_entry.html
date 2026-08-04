@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Step 1 · 选择入口{% endblock %}
+{% block content %}
+<h3>选择入口</h3>
+<p class="text-muted">选择你要模拟的工作流类型。</p>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <a class="card h-100 text-decoration-none" href="/step2?entry=build_product">
+      <div class="card-body">
+        <h5 class="card-title">构建虚拟产品</h5>
+        <p class="card-text">输入产品参数（性能、用途、特色等），模拟消费者购买并迭代优化产品。</p>
+      </div>
+    </a>
+  </div>
+  <div class="col-md-6">
+    <a class="card h-100 text-decoration-none" href="/step2?entry=business_question">
+      <div class="card-body">
+        <h5 class="card-title">提出商业问题</h5>
+        <p class="card-text">提出商业假设（如延长试用期的影响），选择测算模型并量化验证。</p>
+      </div>
+    </a>
+  </div>
+</div>
+{% endblock %}

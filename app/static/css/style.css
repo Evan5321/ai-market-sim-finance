@@ -1,0 +1,8 @@
+/* 全局样式：流程条与卡片微调 */
+.steps-bar .nav-link {
+  cursor: default;
+}
+
+.steps-bar .nav-link.active {
+  font-weight: 600;
+}
