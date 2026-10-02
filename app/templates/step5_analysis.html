@@ -1,7 +1,245 @@
 {% extends "base.html" %}
 {% block title %}Step 5 · 分析与建议{% endblock %}
 {% block content %}
-<h3>数据分析与建议</h3>
-{# TODO(T5.5): 指标卡片 + 图表切换（折线/热力/饼图）+ AI 建议展示 #}
-<p class="text-muted">该页面待实现：指标计算、图表生成（pyecharts）、LLM 产品优化/商业策略建议。</p>
+<h3 class="mb-1">数据分析与建议</h3>
+<p class="text-muted mb-4">计算核心指标、生成可视化图表，并由 LLM 输出优化建议。</p>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if not analysis %}
+<div class="alert alert-info">
+  尚未加载模拟数据。
+  {% if available_simulations %}
+  <form method="GET" action="/step5" class="mt-2">
+    <label class="form-label small">选择已保存的模拟数据进行分析：</label>
+    <div class="input-group">
+      <select class="form-select" name="simulation_id">
+        {% for s in available_simulations %}
+        <option value="{{ s.simulation_id }}">{{ s.simulation_id }}（{{ s.user_count }} 用户·{{ s.generated_at }}）</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-primary">加载分析</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="mb-0 mt-2">暂无模拟数据。请先在 Step 4 运行模拟交互。</p>
+  {% endif %}
+</div>
+{% else %}
+
+<!-- ===== 指标头部数字卡片 ===== -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-5 text-primary mb-1">{{ "%.1f"|format(analysis.metrics.overall_conversion_rate * 100) }}%</div>
+      <div class="text-muted small">整体转化率</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-5 text-info mb-1">{{ analysis.metrics.total_users }}</div>
+      <div class="text-muted small">用户总数</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-5 text-success mb-1">{{ "%.1f"|format(analysis.metrics.retention_rate * 100) }}%</div>
+      <div class="text-muted small">留存率</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-5 text-warning mb-1">{{ "%.1f"|format(analysis.metrics.avg_events_per_user) }}</div>
+      <div class="text-muted small">平均事件数/用户</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 分组详情 ===== -->
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">分组转化详情</h5>
+  <div class="table-responsive">
+    <table class="table table-bordered table-hover align-middle">
+      <thead class="table-light">
+        <tr><th>分组</th><th>总用户</th><th>转化数</th><th>转化率</th><th>显著性</th></tr>
+      </thead>
+      <tbody>
+        {% for g, stats in (analysis.metrics.by_group or {}).items() %}
+        <tr>
+          <td><strong>{{ g }}</strong></td>
+          <td>{{ stats.total }}</td>
+          <td>{{ stats.converted }}</td>
+          <td>{{ "%.1f"|format(stats.rate * 100) }}%</td>
+          <td>
+            {% if analysis.significance and analysis.significance.significant %}
+            <span class="badge text-bg-success">显著 (p={{ analysis.significance.p_value }})</span>
+            {% elif analysis.significance %}
+            <span class="badge text-bg-secondary">不显著</span>
+            {% else %}
+            <span class="text-muted">-</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ===== 图表展示 ===== -->
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">图表展示</h5>
+  <div class="row">
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">折线图：A/B 组转化率对比</h6>
+        {% if charts.line %}{{ charts.line|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">饼图：购买意愿分布</h6>
+        {% if charts.pie %}{{ charts.pie|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">热力图：画像属性 × 转化率</h6>
+        {% if charts.heatmap %}{{ charts.heatmap|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">漏斗图：转化漏斗</h6>
+        {% if charts.funnel %}{{ charts.funnel|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">柱状图：分组指标对比</h6>
+        {% if charts.bar %}{{ charts.bar|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+    <div class="col-md-6 mb-3">
+      <div class="border rounded p-2">
+        <h6 class="text-center text-muted small mb-2">雷达图：多维度评估</h6>
+        {% if charts.radar %}{{ charts.radar|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 交叉分析表 ===== -->
+{% if analysis.cross %}
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">画像属性 × 转化交叉分析</h5>
+  <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+    <table class="table table-sm table-striped align-middle">
+      <thead class="table-light sticky-top">
+        <tr><th>属性</th><th>取值</th><th>总用户</th><th>转化数</th><th>转化率</th></tr>
+      </thead>
+      <tbody>
+        {% for row in analysis.cross %}
+        <tr>
+          <td>{{ row.attribute }}</td>
+          <td>{{ row.value }}</td>
+          <td>{{ row.total }}</td>
+          <td>{{ row.converted }}</td>
+          <td>
+            <div class="d-flex align-items-center gap-2">
+              <div class="progress flex-grow-1" style="height: 8px;">
+                <div class="progress-bar {% if row.rate >= 0.6 %}bg-success{% elif row.rate >= 0.3 %}bg-warning{% else %}bg-danger{% endif %}" style="width: {{ row.rate * 100 }}%"></div>
+              </div>
+              <small>{{ "%.1f"|format(row.rate * 100) }}%</small>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- ===== AI 建议 ===== -->
+{% if analysis.suggestions %}
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">
+    AI 建议
+    {% if available_simulations %}
+    <form method="GET" action="/step5" class="d-inline-block float-end">
+      <select class="form-select form-select-sm d-inline-block" name="simulation_id" onchange="this.form.submit()" style="width: auto;">
+        {% for s in available_simulations %}
+        <option value="{{ s.simulation_id }}" {% if s.simulation_id == simulation_id %}selected{% endif %}>{{ s.simulation_id }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% endif %}
+  </h5>
+  <div class="alert alert-info">
+    <ul class="mb-0">
+      {% for suggestion in analysis.suggestions %}
+      <li class="mb-1">{{ suggestion }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
+{% endif %}
+
+<!-- 导出 -->
+{% if simulation_id %}
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">数据导出</h5>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="/api/export/json?simulation_id={{ simulation_id }}" class="btn btn-outline-primary btn-sm" download>
+      导出 JSON
+    </a>
+    <a href="/api/export/csv?simulation_id={{ simulation_id }}" class="btn btn-outline-success btn-sm" download>
+      导出 CSV
+    </a>
+    <button type="button" class="btn btn-outline-info btn-sm" onclick="exportChartPng()">
+      导出图表 PNG
+    </button>
+  </div>
+</div>
+{% endif %}
+
+<div class="d-flex justify-content-between mt-3">
+  <a href="/step4" class="btn btn-outline-secondary">&larr; 上一步</a>
+  <div>
+    <a href="/usage" class="btn btn-outline-secondary btn-sm me-1">用量统计</a>
+    <a href="/settings" class="btn btn-outline-secondary btn-sm me-1">LLM 设置</a>
+    <a href="/" class="btn btn-outline-primary">重新开始 &crarr;</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function exportChartPng() {
+  // 查找第一个 echarts canvas 并导出为 PNG
+  var charts = document.querySelectorAll('div[_echarts_instance_]');
+  if (charts.length === 0) {
+    alert('未找到可导出的图表');
+    return;
+  }
+  // 使用 echarts 实例的 getDataURL 方法
+  for (var i = 0; i < charts.length; i++) {
+    var instance = echarts.getInstanceByDom(charts[i]);
+    if (instance) {
+      var url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#fff' });
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'chart_' + (i + 1) + '.png';
+      a.click();
+    }
+  }
+}
+</script>
 {% endblock %}

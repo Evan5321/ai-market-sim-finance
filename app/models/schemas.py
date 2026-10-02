@@ -29,6 +29,18 @@ class PersonaProfile(BaseModel):
 
 
 # ---------- 模拟交互（simulation.json） ----------
+class ExperimentGroup(BaseModel):
+    """A/B 测试分组配置（T3.4）：组标识、组名、组别描述、该组用户数。
+
+    分组配置驱动提示词构造与 simulation.json 落盘字段。
+    """
+
+    name: str  # 组标识（如 A / B）
+    label: str = ""  # 组名（如 对照组 / 实验组）
+    description: str = ""  # 组别描述（如 7 天试用期）
+    count: int = 10  # 该组用户数
+
+
 class BehaviorEvent(BaseModel):
     """单个行为事件。"""
 
@@ -38,10 +50,13 @@ class BehaviorEvent(BaseModel):
 
 
 class SimulatedUser(BaseModel):
-    """单个虚拟用户的完整行为序列。"""
+    """单个虚拟用户的完整行为序列。
 
-    user_id: str
-    group: str
+    user_id / group 允许缺省：解析阶段会按分组与编号回填（容错 LLM 偶发遗漏）。
+    """
+
+    user_id: str = ""
+    group: str = ""
     behavior_sequence: list[BehaviorEvent] = Field(default_factory=list)
     conversion: bool = False
     conversion_stage: str | None = None

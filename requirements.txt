@@ -7,10 +7,12 @@ python-dotenv==1.*
 pydantic==2.*
 pydantic-settings==2.*
 
-# ---- LLM 官方 SDK（多厂商）----
+# ---- LLM SDK ----
+# DeepSeek / 硅基流动均兼容 OpenAI 接口，openai SDK 为必装
 openai==1.*
-anthropic==0.*
-google-genai==1.*
+# 以下为可选厂商，按需取消注释
+#anthropic==0.*
+#google-genai==1.*
 
 # ---- 数据分析与统计 ----
 pandas==2.*

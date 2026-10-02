@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Token 用量统计{% endblock %}
+{% block content %}
+<h3 class="mb-1">Token 用量统计</h3>
+<p class="text-muted mb-4">累计 LLM 调用用量，按厂商和步骤分类汇总。</p>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-6 text-primary mb-1">{{ summary.total.calls }}</div>
+      <div class="text-muted small">总调用次数</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-6 text-info mb-1">{{ summary.total.total_tokens }}</div>
+      <div class="text-muted small">总 Token 数</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-6 text-success mb-1">{{ summary.total.prompt_tokens }}</div>
+      <div class="text-muted small">输入 Token</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card text-center p-3">
+      <div class="display-6 text-warning mb-1">{{ summary.total.completion_tokens }}</div>
+      <div class="text-muted small">输出 Token</div>
+    </div>
+  </div>
+</div>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">预估费用：${{ "%.4f"|format(summary.total.cost_usd) }}</h5>
+</div>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">按厂商统计</h5>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped">
+      <thead>
+        <tr><th>厂商</th><th>调用次数</th><th>输入 Token</th><th>输出 Token</th><th>总 Token</th><th>费用 ($)</th></tr>
+      </thead>
+      <tbody>
+        {% for vendor, stats in summary.by_vendor.items() %}
+        <tr>
+          <td><strong>{{ vendor }}</strong></td>
+          <td>{{ stats.calls }}</td>
+          <td>{{ stats.prompt_tokens }}</td>
+          <td>{{ stats.completion_tokens }}</td>
+          <td>{{ stats.total_tokens }}</td>
+          <td>${{ "%.4f"|format(stats.cost_usd) }}</td>
+        </tr>
+        {% endfor %}
+        {% if not summary.by_vendor %}
+        <tr><td colspan="6" class="text-center text-muted">暂无数据</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">按步骤统计</h5>
+  <div class="table-responsive">
+    <table class="table table-sm table-striped">
+      <thead>
+        <tr><th>步骤</th><th>调用次数</th><th>输入 Token</th><th>输出 Token</th><th>总 Token</th><th>费用 ($)</th></tr>
+      </thead>
+      <tbody>
+        {% for step, stats in summary.by_step.items() %}
+        <tr>
+          <td><strong>{{ step }}</strong></td>
+          <td>{{ stats.calls }}</td>
+          <td>{{ stats.prompt_tokens }}</td>
+          <td>{{ stats.completion_tokens }}</td>
+          <td>{{ stats.total_tokens }}</td>
+          <td>${{ "%.4f"|format(stats.cost_usd) }}</td>
+        </tr>
+        {% endfor %}
+        {% if not summary.by_step %}
+        <tr><td colspan="6" class="text-center text-muted">暂无数据</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<a href="/" class="btn btn-outline-secondary">&larr; 返回首页</a>
+<a href="/settings" class="btn btn-outline-primary ms-2">LLM 设置</a>
+{% endblock %}

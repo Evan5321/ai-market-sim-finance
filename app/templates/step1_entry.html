@@ -1,25 +1,47 @@
 {% extends "base.html" %}
 {% block title %}Step 1 · 选择入口{% endblock %}
 {% block content %}
-<h3>选择入口</h3>
-<p class="text-muted">选择你要模拟的工作流类型。</p>
+<h3 class="mb-1">选择入口</h3>
+<p class="text-muted mb-4">选择你要模拟的工作流类型，系统将引导你完成 5 个步骤。</p>
 
-<div class="row g-3">
-  <div class="col-md-6">
-    <a class="card h-100 text-decoration-none" href="/step2?entry=build_product">
-      <div class="card-body">
-        <h5 class="card-title">构建虚拟产品</h5>
-        <p class="card-text">输入产品参数（性能、用途、特色等），模拟消费者购买并迭代优化产品。</p>
-      </div>
-    </a>
+<form method="POST" action="/step2">
+  <div class="row g-3 mb-4">
+    <!-- 构建虚拟产品 -->
+    <div class="col-md-6">
+      <label class="entry-card d-block cursor-pointer">
+        <input type="radio" name="entry" value="build_product" class="entry-radio d-none" checked>
+        <div class="card h-100 entry-inner">
+          <div class="card-body text-center p-4">
+            <div class="display-5 text-primary mb-3">&#128230;</div>
+            <h5 class="card-title text-dark">构建虚拟产品</h5>
+            <p class="card-text text-muted">输入产品参数（性能、用途、特色等），模拟消费者购买并迭代优化产品。</p>
+            <span class="badge bg-primary">路径 A</span>
+          </div>
+        </div>
+      </label>
+    </div>
+
+    <!-- 提出商业问题 -->
+    <div class="col-md-6">
+      <label class="entry-card d-block cursor-pointer">
+        <input type="radio" name="entry" value="business_question" class="entry-radio d-none">
+        <div class="card h-100 entry-inner">
+          <div class="card-body text-center p-4">
+            <div class="display-5 text-success mb-3">&#128202;</div>
+            <h5 class="card-title text-dark">提出商业问题</h5>
+            <p class="card-text text-muted">提出商业假设（如延长试用期的影响），选择测算模型并量化验证。</p>
+            <span class="badge bg-success">路径 B</span>
+          </div>
+        </div>
+      </label>
+    </div>
   </div>
-  <div class="col-md-6">
-    <a class="card h-100 text-decoration-none" href="/step2?entry=business_question">
-      <div class="card-body">
-        <h5 class="card-title">提出商业问题</h5>
-        <p class="card-text">提出商业假设（如延长试用期的影响），选择测算模型并量化验证。</p>
-      </div>
-    </a>
-  </div>
+
+  <button type="submit" class="btn btn-lg btn-primary w-100">下一步：输入与配置</button>
+</form>
+
+<div class="mt-4 placeholder-box">
+  <div class="placeholder-icon">&#129504;</div>
+  <p class="mb-0">系统由 DeepSeek 大模型驱动，所有消费者画像与行为模拟均由 AI 生成。</p>
 </div>
 {% endblock %}

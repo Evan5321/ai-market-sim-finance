@@ -1,9 +1,9 @@
 # 技术选型与架构设计（开发路径 / 实现路径）
 
-| 项目 | 内容 |
-| --- | --- |
-| 文档版本 | v0.1（草案） |
-| 状态 | 待评审 |
+| 项目     | 内容                                          |
+| -------- | --------------------------------------------- |
+| 文档版本 | v0.1（草案）                                  |
+| 状态     | 待评审                                        |
 | 关联文档 | `PRD.md`、`TODO.md`、`DEV_READINESS.md` |
 
 ---
@@ -19,21 +19,21 @@
 
 ## 2. 技术栈决策表
 
-| 领域 | 选型 | 备选 | 决策理由 |
-| --- | --- | --- | --- |
-| Web 框架 | **Flask 3.x** | Django | 轻量、模块化（Blueprint）、按需引入；本项目交互模型简单，Django 的 ORM/Admin/迁移是负担 |
-| 模板渲染 | **Jinja2**（Flask 内置） | — | 服务端渲染，前端"代码"由 Python 模板产出 |
-| 前端样式 | **Bootstrap 5**（本地静态资源） | 纯 CSS | 快速搭建流程条、表单、卡片 UI |
-| 前端图表 | **pyecharts**（Python 生成 ECharts） | Plotly、matplotlib | 纯 Python 生成交互式图表 HTML，贴合"全 Python"约束；中文文档好、热力图/漏斗图开箱即用 |
-| LLM 接入 | **自研统一适配层 + 各厂商官方 SDK** | LiteLLM | 可控性强（缓存、用量、提示词版本控制）；官方 SDK 稳定：`openai`、`anthropic`、`google-genai` |
-| 数据分析 | **pandas + numpy** | — | 指标聚合、分组计算标准方案 |
-| 统计检验 | **scipy.stats** | statsmodels | 卡方检验、t 检验，A/B 测试显著性分析 |
-| 配置管理 | **python-dotenv + pydantic-settings** | os.environ | 类型安全、`.env` 管理 API Key |
-| 数据存储 | **JSON 文件（业务数据）+ SQLite（元数据/项目索引，可选）** | 仅 JSON | 数据量小、需人可读可复用；SQLite 用于项目列表/历史 |
-| Token 计量 | **tiktoken（估算） + 厂商 usage 字段（准确）** | — | 调用前预算、调用后精确统计 |
-| 并发请求 | **concurrent.futures.ThreadPoolExecutor** | asyncio+httpx | 批量生成画像/模拟时并行调用；同步 SDK 下线程池最简单 |
-| 测试 | **pytest** | unittest | 断言、fixture、覆盖率友好 |
-| 日志 | **logging（标准库）+ 结构化输出** | structlog | 进度可见性（FR-09）依赖完整日志链路 |
+| 领域       | 选型                                                             | 备选               | 决策理由                                                                                           |
+| ---------- | ---------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------- |
+| Web 框架   | **Flask 3.x**                                              | Django             | 轻量、模块化（Blueprint）、按需引入；本项目交互模型简单，Django 的 ORM/Admin/迁移是负担            |
+| 模板渲染   | **Jinja2**（Flask 内置）                                   | —                 | 服务端渲染，前端"代码"由 Python 模板产出                                                           |
+| 前端样式   | **Bootstrap 5**（本地静态资源）                            | 纯 CSS             | 快速搭建流程条、表单、卡片 UI                                                                      |
+| 前端图表   | **pyecharts**（Python 生成 ECharts）                       | Plotly、matplotlib | 纯 Python 生成交互式图表 HTML，贴合"全 Python"约束；中文文档好、热力图/漏斗图开箱即用              |
+| LLM 接入   | **自研统一适配层 + 各厂商官方 SDK**                        | LiteLLM            | 可控性强（缓存、用量、提示词版本控制）；官方 SDK 稳定：`openai`、`anthropic`、`google-genai` |
+| 数据分析   | **pandas + numpy**                                         | —                 | 指标聚合、分组计算标准方案                                                                         |
+| 统计检验   | **scipy.stats**                                            | statsmodels        | 卡方检验、t 检验，A/B 测试显著性分析                                                               |
+| 配置管理   | **python-dotenv + pydantic-settings**                      | os.environ         | 类型安全、`.env` 管理 API Key                                                                    |
+| 数据存储   | **JSON 文件（业务数据）+ SQLite（元数据/项目索引，可选）** | 仅 JSON            | 数据量小、需人可读可复用；SQLite 用于项目列表/历史                                                 |
+| Token 计量 | **tiktoken（估算） + 厂商 usage 字段（准确）**             | —                 | 调用前预算、调用后精确统计                                                                         |
+| 并发请求   | **concurrent.futures.ThreadPoolExecutor**                  | asyncio+httpx      | 批量生成画像/模拟时并行调用；同步 SDK 下线程池最简单                                               |
+| 测试       | **pytest**                                                 | unittest           | 断言、fixture、覆盖率友好                                                                          |
+| 日志       | **logging（标准库）+ 结构化输出**                          | structlog          | 进度可见性（FR-09）依赖完整日志链路                                                                |
 
 > 说明：pyecharts/Plotly 虽输出 JS，但**开发者只编写 Python 代码**，满足"全部代码由 Python 编写"的约束。
 
@@ -84,6 +84,7 @@
    ├─ AnthropicProvider   # anthropic SDK, claude-sonnet 等
    └─ GeminiProvider      # google-genai SDK, gemini 系列
   ```
+
   统一接口：`complete(messages, system, temperature, max_tokens) -> (text, usage)`。
   通过 `get_provider(name)` 工厂注册获取，新厂商只需新增一个适配器类。
 - **提示词管理**：`llm_service/prompts/` 下以模板文件（Jinja2 或 Python 模板）组织，带版本号，**system prompt 前缀固定**以命中缓存。
@@ -205,17 +206,17 @@ ai-market-sim-finance/
 
 ## 7. 内部 API 设计（草案）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/` | Step 1 入口选择 |
-| POST | `/step2` | 保存输入与测算模型配置 |
-| POST | `/step3/generate` | 生成画像（含数量、属性调查） |
-| GET | `/step3/profiles` / POST `/step3/reuse` | 画像列表 / 复用 |
-| POST | `/step4/simulate` | 模拟交互（含轮次、分组、指标调查） |
-| GET | `/step5` | 分析 + 图表 + 建议（含图表类型参数 `?chart=heatmap`） |
-| GET | `/export/<type>` | 导出 JSON / CSV / PNG |
-| GET/POST | `/api/settings/llm` | 厂商/模型/Key 配置（Key 仅存服务端） |
-| GET | `/api/usage` | Token 用量统计（P1） |
+| 方法     | 路径                                        | 说明                                                   |
+| -------- | ------------------------------------------- | ------------------------------------------------------ |
+| GET      | `/`                                       | Step 1 入口选择                                        |
+| POST     | `/step2`                                  | 保存输入与测算模型配置                                 |
+| POST     | `/step3/generate`                         | 生成画像（含数量、属性调查）                           |
+| GET      | `/step3/profiles` / POST `/step3/reuse` | 画像列表 / 复用                                        |
+| POST     | `/step4/simulate`                         | 模拟交互（含轮次、分组、指标调查）                     |
+| GET      | `/step5`                                  | 分析 + 图表 + 建议（含图表类型参数`?chart=heatmap`） |
+| GET      | `/export/<type>`                          | 导出 JSON / CSV / PNG                                  |
+| GET/POST | `/api/settings/llm`                       | 厂商/模型/Key 配置（Key 仅存服务端）                   |
+| GET      | `/api/usage`                              | Token 用量统计（P1）                                   |
 
 ---
 

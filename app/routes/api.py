@@ -1,5 +1,9 @@
 """JSON API：画像/模拟数据生成、复用、导出、用量统计。"""
+import json
+
 from flask import Blueprint, jsonify, request
+
+from app.services.persona_service import PersonaService
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -13,44 +17,316 @@ def health():
 # ---- 用户画像（Step 3）----
 @bp.post("/persona/generate")
 def persona_generate():
-    """生成用户画像。"""
-    # TODO(T2.2): 调用 PersonaService.generate()
-    raise NotImplementedError("Phase 2 实现")
+    """生成用户画像（通过 Step 3 页面表单触发，此处保留 API 入口）。"""
+    raise NotImplementedError("请通过 /step3 页面生成画像")
 
 
 @bp.get("/persona/list")
 def persona_list():
-    """本地画像库列表。"""
-    raise NotImplementedError("Phase 2 实现")
+    """本地画像库列表（供用户画像浏览器选择复用）。"""
+    service = PersonaService()
+    try:
+        profiles = service.list_all()
+        return jsonify({"profiles": profiles})
+    except Exception as e:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(e)}), 500
 
 
 @bp.post("/persona/reuse")
 def persona_reuse():
     """复用已保存的画像（不产生 LLM 调用）。"""
-    raise NotImplementedError("Phase 2 实现")
+    data = request.get_json(silent=True) or {}
+    profile_id = data.get("profile_id")
+    if not profile_id:
+        return jsonify({"error": "缺少 profile_id"}), 400
+    service = PersonaService()
+    try:
+        profile = service.reuse(profile_id)
+        return jsonify({"profile": profile.model_dump()})
+    except FileNotFoundError:
+        return jsonify({"error": f"画像不存在: {profile_id}"}), 404
+    except Exception as e:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(e)}), 500
 
 
 # ---- 模拟交互（Step 4）----
+import threading
+import uuid
+from datetime import datetime
+
+# 全局进度存储（单进程内存，生产环境应换 Redis）
+_sim_progress_store: dict[str, dict] = {}
+
+
 @bp.post("/simulation/run")
 def simulation_run():
-    """运行模拟交互。"""
-    raise NotImplementedError("Phase 3 实现")
+    """运行模拟交互（基于画像 + 分组配置 + 指标）。"""
+    data = request.get_json(silent=True) or {}
+    profile_id = data.get("profile_id", "").strip()
+    if not profile_id:
+        return jsonify({"error": "缺少 profile_id"}), 400
+
+    from app.services.llm.provider import get_default_provider
+    from app.services.simulation_service import SimulationService
+
+    try:
+        provider = get_default_provider()
+        svc = SimulationService(provider=provider)
+        simulation = svc.run(
+            project_id=data.get("project_id") or "api",
+            profile_id=profile_id,
+            experiment=data.get("experiment") or {},
+            metrics=data.get("metrics"),
+            rounds=int(data.get("rounds", 1)),
+        )
+        return jsonify({"simulation": simulation.model_dump(mode="json")})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @bp.post("/simulation/reuse")
 def simulation_reuse():
     """复用已保存的模拟数据。"""
-    raise NotImplementedError("Phase 3 实现")
+    data = request.get_json(silent=True) or {}
+    simulation_id = data.get("simulation_id")
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+    from app.services.simulation_service import SimulationService
+
+    svc = SimulationService()
+    try:
+        simulation = svc.reuse(simulation_id)
+        return jsonify({"simulation": simulation.model_dump(mode="json")})
+    except FileNotFoundError:
+        return jsonify({"error": f"模拟数据不存在: {simulation_id}"}), 404
+    except Exception as e:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(e)}), 500
+
+
+@bp.post("/simulation/start-async")
+def simulation_start_async():
+    """异步启动模拟，立即返回 task_id。
+
+    请求体（JSON）同 /simulation/run。
+    客户端轮询 /api/simulation/progress?task_id=<task_id> 获取进度。
+    完成后 progress 中的 simulation_id 字段指向结果。
+    """
+    data = request.get_json(silent=True) or {}
+    profile_id = data.get("profile_id", "").strip()
+    if not profile_id:
+        return jsonify({"error": "缺少 profile_id"}), 400
+
+    task_id = uuid.uuid4().hex[:12]
+    _sim_progress_store[task_id] = {
+        "done": 0,
+        "total": 1,  # 初始值
+        "percent": 0.0,
+        "completed": False,
+        "error": None,
+        "simulation_id": None,
+        "started_at": datetime.now().isoformat(),
+    }
+
+    def _run_in_thread():
+        from app.services.llm.provider import get_default_provider
+        from app.services.simulation_service import SimulationService
+
+        try:
+            provider = get_default_provider()
+            svc = SimulationService(provider=provider)
+
+            def progress_cb(done: int, total: int):
+                percent = (done / total * 100) if total else 0.0
+                _sim_progress_store[task_id].update({
+                    "done": done,
+                    "total": total,
+                    "percent": round(percent, 1),
+                })
+
+            simulation = svc.run(
+                project_id=data.get("project_id") or "api",
+                profile_id=profile_id,
+                experiment=data.get("experiment") or {},
+                metrics=data.get("metrics"),
+                rounds=int(data.get("rounds", 1)),
+                progress_cb=progress_cb,
+            )
+            _sim_progress_store[task_id].update({
+                "done": 1,
+                "total": 1,
+                "percent": 100.0,
+                "completed": True,
+                "simulation_id": simulation.simulation_id,
+            })
+        except Exception as e:
+            _sim_progress_store[task_id].update({
+                "completed": True,
+                "error": str(e),
+            })
+
+    thread = threading.Thread(target=_run_in_thread, daemon=True)
+    thread.start()
+
+    return jsonify({
+        "task_id": task_id,
+        "status_endpoint": f"/api/simulation/progress?task_id={task_id}",
+    })
+
+
+@bp.get("/simulation/progress")
+def simulation_progress():
+    """轮询异步模拟的进度。"""
+    task_id = request.args.get("task_id", "").strip()
+    if not task_id or task_id not in _sim_progress_store:
+        return jsonify({"error": "无效的 task_id"}), 404
+
+    return jsonify({"progress": _sim_progress_store[task_id]})
 
 
 # ---- 分析与图表（Step 5）----
 @bp.get("/analysis")
 def analysis():
-    """返回指标与图表 HTML。"""
-    raise NotImplementedError("Phase 4/5 实现")
+    """返回模拟数据的分析结果（指标 + 显著性 + 交叉聚合 + 建议）。"""
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    from app.services.analysis_service import full_analysis
+
+    try:
+        result = full_analysis(simulation_id)
+        return jsonify(result)
+    except FileNotFoundError:
+        return jsonify({"error": f"模拟数据不存在: {simulation_id}"}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@bp.get("/analysis/charts")
+def analysis_charts():
+    """返回模拟数据的图表 HTML。"""
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    from app.services.analysis_service import full_analysis
+    from app.services.chart_service import render_all_charts
+
+    try:
+        analysis = full_analysis(simulation_id)
+        charts = render_all_charts(
+            analysis.get("metrics", {}),
+            analysis.get("cross", []),
+        )
+        return jsonify({"charts": charts})
+    except FileNotFoundError:
+        return jsonify({"error": f"模拟数据不存在: {simulation_id}"}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @bp.get("/usage")
 def usage():
-    """Token 用量统计（分厂商/分项目）。"""
-    raise NotImplementedError("Phase 6 实现")
+    """Token 用量统计（分厂商/分步骤/预估费用）。"""
+    from app.services.llm.usage import get_usage_summary
+
+    try:
+        summary = get_usage_summary()
+        return jsonify(summary)
+    except Exception as e:  # pragma: no cover
+        return jsonify({"error": str(e)}), 500
+
+
+# ---- 导出（T5.7）----
+@bp.get("/export/json")
+def export_json():
+    """导出模拟数据 + 分析结果为 JSON 文件。"""
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    from app.services.simulation_service import SimulationService
+    from app.services.analysis_service import full_analysis
+
+    try:
+        simulation = SimulationService().reuse(simulation_id)
+        analysis = full_analysis(simulation_id)
+        payload = {
+            "simulation": simulation.model_dump(mode="json"),
+            "analysis": analysis,
+        }
+        from flask import Response
+        return Response(
+            json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+            mimetype="application/json",
+            headers={"Content-Disposition": f"attachment; filename={simulation_id}_export.json"},
+        )
+    except FileNotFoundError:
+        return jsonify({"error": f"模拟数据不存在: {simulation_id}"}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@bp.get("/export/csv")
+def export_csv():
+    """导出模拟用户行为数据为 CSV 文件。"""
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    import csv
+    import io
+    from app.services.simulation_service import SimulationService
+
+    try:
+        simulation = SimulationService().reuse(simulation_id)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["user_id", "group", "conversion", "conversion_stage", "event", "timestamp", "detail"])
+        for u in simulation.users:
+            if not u.behavior_sequence:
+                writer.writerow([u.user_id, u.group, u.conversion, u.conversion_stage or "", "", "", ""])
+            for e in u.behavior_sequence:
+                writer.writerow([
+                    u.user_id, u.group, u.conversion, u.conversion_stage or "",
+                    e.event, e.timestamp.isoformat() if hasattr(e.timestamp, 'isoformat') else str(e.timestamp),
+                    json.dumps(e.detail, ensure_ascii=False) if e.detail else "",
+                ])
+        from flask import Response
+        return Response(
+            buf.getvalue(),
+            mimetype="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={simulation_id}_users.csv"},
+        )
+    except FileNotFoundError:
+        return jsonify({"error": f"模拟数据不存在: {simulation_id}"}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ---- LLM 厂商设置（T5.8）----
+@bp.get("/settings/llm")
+def llm_settings():
+    """返回当前 LLM 配置（不暴露 API Key）。"""
+    from app.config import get_settings
+
+    s = get_settings()
+    vendor = s.llm_default_vendor
+    vendors = ["deepseek", "siliconflow", "openai", "anthropic", "gemini"]
+
+    # 检查各厂商是否已配置 API Key
+    vendor_status = {}
+    for v in vendors:
+        key_attr = f"{v}_api_key"
+        model_attr = f"{v}_model"
+        key_val = getattr(s, key_attr, "")
+        vendor_status[v] = {
+            "configured": bool(key_val),
+            "model": getattr(s, model_attr, ""),
+            "is_active": v == vendor,
+        }
+
+    return jsonify({
+        "current_vendor": vendor,
+        "vendors": vendor_status,
+    })

@@ -39,7 +39,6 @@ def project_dir(project_id: str) -> Path:
 def save_json(path: Path, data: dict | list, *, pretty: bool = True) -> Path:
     """原子写入 JSON 文件（临时文件 + rename）。"""
     _ensure_dirs()
-    path = path if path.is_absolute() else BASE_DIR / path
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     with tmp.open("w", encoding="utf-8") as f:
@@ -51,7 +50,6 @@ def save_json(path: Path, data: dict | list, *, pretty: bool = True) -> Path:
 
 def load_json(path: Path) -> Any:
     """读取 JSON 文件，不存在返回 None。"""
-    path = path if path.is_absolute() else BASE_DIR / path
     if not path.exists():
         return None
     with path.open(encoding="utf-8") as f:

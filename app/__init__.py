@@ -1,5 +1,7 @@
 """Flask 应用工厂。"""
 import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from flask import Flask
 
@@ -23,12 +25,39 @@ def create_app() -> Flask:
     app.register_blueprint(assets.bp)
 
     _setup_logging(settings)
+    app.logger.info("Flask 应用已启动，vendor=%s", settings.llm_default_vendor)
     return app
 
 
 def _setup_logging(settings: Settings) -> None:
-    """配置全局日志（进度可见性 FR-09 依赖完整日志链路）。"""
-    logging.basicConfig(
-        level=logging.DEBUG if settings.debug else logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    """配置全局日志：控制台 + logs/app.log 文件（10MB 轮转，保留 3 份）。
+
+    进度可见性（FR-09）依赖完整日志链路。
+    """
+    log_dir = Path("logs")
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / "app.log"
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG if settings.debug else logging.INFO)
+
+    # 避免重复添加 handler（Flask debug 模式可能重新加载）
+    if root_logger.handlers:
+        return
+
+    fmt = logging.Formatter(
+        "%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
+
+    # 控制台
+    console = logging.StreamHandler()
+    console.setFormatter(fmt)
+    root_logger.addHandler(console)
+
+    # 文件（10MB 轮转，保留 3 份）
+    file_handler = RotatingFileHandler(
+        log_file, maxBytes=10 * 1024 * 1024, backupCount=3, encoding="utf-8"
+    )
+    file_handler.setFormatter(fmt)
+    root_logger.addHandler(file_handler)

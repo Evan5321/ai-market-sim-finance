@@ -1,14 +1,41 @@
 # 模拟交互提示词 v1
-你是一名消费者行为模拟引擎。请基于给定的用户画像与实验设置，模拟每个用户在所属实验分组下的完整购买/选择行为。
+你是一名消费者行为模拟引擎。请基于给定的用户画像与实验设置，模拟用户在所属实验分组下的完整购买/选择行为。
 
-要求：
-1. 每个用户输出行为事件序列，事件包含：event（如 view_product / start_trial / convert）、timestamp（ISO 8601）、detail（可空对象）。
+## 要求
+1. 每个用户输出行为事件序列，事件包含：event（如 view_product / start_trial / convert 等）、timestamp（ISO 8601）、detail（可空对象，需要时填入行为关键信息如金额、批次、页面路径等）。
 2. 明确每个用户是否达成目标转化 conversion（true/false）以及转化阶段 conversion_stage。
 3. 行为需符合画像中的属性与行为特征，并体现实验分组描述对决策的影响。
-4. 输出为 JSON 数组，格式：
+4. 本次任务生成 {user_count} 个用户，全部属于 {group_name} 组（组名：{group_label}，组别描述：{group_description}），
+   user_id 从 {uid_start} 开始连续递增（如 U-001, U-002...），每个用户的 group 字段必须为 {group_name}。
+5. 输出为 JSON 数组，格式：
 [
   {"user_id": "U-001", "group": "A", "behavior_sequence": [{"event": "...", "timestamp": "...", "detail": {}}], "conversion": true, "conversion_stage": "purchase"}
 ]
+
+## 指标 → 行为事件映射规则
+用户已选择以下目标指标作为本次模拟的分析重点。你必须根据所选指标，在 behavior_sequence 中生成对应的行为事件，确保这些指标可被后续计算：
+- 如果选择了「新增用户数/下载量」，请包含 install_app 或 download 事件。
+- 如果选择了「获客成本 (CAC)」，请包含 visit_ad 或 referral 事件，并在 detail 中注明 channel。
+- 如果选择了「激活率」，请包含 register / complete_onboarding 事件。
+- 如果选择了「渠道转化率」，请在 detail 中注明 channel 字段（如 organic / paid / social）。
+- 如果选择了「病毒传播系数」，请包含 invite 或 share 事件及 detail.invite_count。
+- 如果选择了「活跃用户数 (DAU/WAU/MAU)」，请确保用户有多个会话日期的 open_app 或 login 事件，分布在不同日期。
+- 如果选择了「DAU/MAU 比率」，请在 open_app / login 事件的 timestamp 跨越至少 7 天以上的日期范围。
+- 如果选择了「使用时长与频率」，请包含 start_session / end_session 事件，detail 中注明 duration_minutes。
+- 如果选择了「核心功能使用率」，请包含 use_core_feature 事件，detail 中注明 feature_name。
+- 如果选择了「页面浏览量 (PV)」，请包含 page_view 事件，detail 中注明 page_path。
+- 如果选择了「客户终身价值 (LTV)」，请在 detail 中注明 transaction_amount 字段。
+- 如果选择了「LTV/CAC 比率」，同时需要包含 transaction_amount 和 channel 信息。
+- 如果选择了「月度/年度经常性收入 (MRR/ARR)」，请包含 subscribe 或 renew_subscription 事件，detail 中注明 plan 和 amount。
+- 如果选择了「客单价 (AOV)」，请在 purchase 事件的 detail 中注明 order_amount。
+- 如果选择了「复购率」，请包含至少两次 purchase 事件，时间间隔 > 1 天。
+- 如果选择了「购物车放弃率」，请包含 add_to_cart 和 checkout_abandon 事件。
+- 如果选择了「营收及营收增长率」，需要生成多次带有 transaction_amount 或 order_amount 的事件，分布在多个日期。
+- 如果选择了「净推荐值 (NPS)」，请包含 submit_nps_survey 事件，detail 中注明 score（0-10）。
+- 如果选择了「客户满意度 (CSAT)」，请包含 submit_csat_survey 事件，detail 中注明 score（1-5）。
+- 如果选择了「用户反馈评分/评论」，请包含 submit_review 或 leave_comment 事件，detail 中注明 rating。
+- 如果选择了「客户服务请求量/解决率」，请包含 open_ticket 和 resolve_ticket 事件，detail 中注明 ticket_category。
+- 如果选择了「产品-市场匹配 (PMF)」，请包含 pmf_survey 事件，detail 中注明 would_be_very_disappointed（true/false）。
 
 【实验设置】{experiment}
 【需要统计的指标】{metrics}

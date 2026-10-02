@@ -1,8 +1,109 @@
-/* 全局样式：流程条与卡片微调 */
-.steps-bar .nav-link {
-  cursor: default;
+/* ========== 全局样式 ========== */
+body {
+  background-color: #f8f9fa;
 }
 
-.steps-bar .nav-link.active {
+/* ========== 流程条 ========== */
+.steps-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.step-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 20px;
+  text-decoration: none;
+  font-size: 0.875rem;
+  color: #6c757d;
+  background: #e9ecef;
+  transition: all 0.2s;
+}
+
+.step-item:hover {
+  color: #0d6efd;
+  background: #dee2e6;
+}
+
+.step-item.active {
+  color: #fff;
+  background: #0d6efd;
   font-weight: 600;
+  box-shadow: 0 2px 6px rgba(13, 110, 253, 0.3);
+}
+
+.step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.step-item:not(.active) .step-number {
+  background: #adb5bd;
+  color: #fff;
+}
+
+.step-arrow {
+  color: #adb5bd;
+  font-size: 1rem;
+}
+
+/* ========== 卡片 ========== */
+.card {
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+
+.card:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
+}
+
+/* ========== Step1 入口选择卡片 ========== */
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.entry-card .entry-inner {
+  border: 2px solid #dee2e6;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.entry-card:hover .entry-inner {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+/* 选中态：radio:checked ~ 内部卡片高亮 */
+.entry-radio:checked ~ .entry-inner {
+  border-color: #0d6efd;
+  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
+}
+
+/* ========== 占位提示 ========== */
+.placeholder-box {
+  text-align: center;
+  padding: 48px 24px;
+  color: #6c757d;
+  background: #fff;
+  border: 2px dashed #dee2e6;
+  border-radius: 8px;
+}
+
+.placeholder-box .placeholder-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
 }

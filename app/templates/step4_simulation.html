@@ -1,7 +1,334 @@
 {% extends "base.html" %}
 {% block title %}Step 4 · 模拟交互{% endblock %}
 {% block content %}
-<h3>模拟交互</h3>
-{# TODO(T5.4): 指标调查、分组/轮次配置、进度反馈、数据预览 #}
-<p class="text-muted">该页面待实现：调用 LLM 模拟消费者行为，输出行为序列数据（JSON 保存，可复用）。</p>
+<h3 class="mb-1">模拟交互</h3>
+<p class="text-muted mb-4">调用 LLM 模拟消费者行为，输出行为序列数据（用户 ID、分组、事件、转化状态）。</p>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if simulation %}
+<div class="alert alert-success d-flex justify-content-between align-items-center">
+  <div>
+    <strong>模拟完成：{{ simulation.simulation_id }}</strong>
+    <div class="small text-muted">
+      {{ simulation.users|length }} 个用户 · 画像 {{ simulation.profile_id }} · 厂商 {{ simulation.llm_meta.get('vendor', '') }}
+    </div>
+  </div>
+  <a href="/step5" class="btn btn-primary btn-sm">下一步：分析与建议</a>
+</div>
+
+<form method="POST" action="/step4" class="card p-4 mb-4">
+  <input type="hidden" name="reuse_simulation" value="{{ simulation.simulation_id }}">
+  <div class="mb-3">
+    <label class="form-label fw-bold">模拟数据预览</label>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle">
+        <thead>
+          <tr><th>用户</th><th>分组</th><th>转化</th><th>转化阶段</th><th>行为事件数</th></tr>
+        </thead>
+        <tbody>
+          {% for u in simulation.users %}
+          <tr>
+            <td>{{ u.user_id }}</td>
+            <td><span class="badge text-bg-light">{{ u.group }}</span></td>
+            <td>{% if u.conversion %}<span class="badge text-bg-success">是</span>{% else %}<span class="badge text-bg-secondary">否</span>{% endif %}</td>
+            <td>{{ u.conversion_stage or '-' }}</td>
+            <td>{{ u.behavior_sequence|length }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <button type="submit" class="btn btn-outline-secondary">继续复用该模拟数据</button>
+</form>
+{% endif %}
+
+<form method="POST" action="/step4" class="card p-4 mb-4">
+  <input type="hidden" name="profile_id" value="{{ session.get('reused_profile_id', '') }}">
+  <div class="mb-3">
+    <label class="form-label fw-bold">目标指标调查（来自 HEADS 框架）</label>
+    <p class="text-muted small mb-2">选择你希望模拟中重点分析的数据指标，LLM 将按需生成对应的行为事件。</p>
+
+    <!-- 📊 用户获取与增长 -->
+    <div class="card mb-2">
+      <div class="card-header py-2 small fw-semibold text-primary">📊 用户获取与增长</div>
+      <div class="card-body py-2 px-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="新增用户数/下载量" id="m_download">
+          <label class="form-check-label small" for="m_download">新增用户数/下载量</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="获客成本 (CAC)" id="m_cac">
+          <label class="form-check-label small" for="m_cac">获客成本 (CAC)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="激活率" id="m_activation" checked>
+          <label class="form-check-label small" for="m_activation">激活率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="渠道转化率" id="m_channel">
+          <label class="form-check-label small" for="m_channel">渠道转化率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="病毒传播系数" id="m_viral">
+          <label class="form-check-label small" for="m_viral">病毒传播系数</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 📈 用户活跃与参与 -->
+    <div class="card mb-2">
+      <div class="card-header py-2 small fw-semibold text-success">📈 用户活跃与参与</div>
+      <div class="card-body py-2 px-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="活跃用户数 (DAU/WAU/MAU)" id="m_dau">
+          <label class="form-check-label small" for="m_dau">活跃用户数 (DAU/WAU/MAU)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="DAU/MAU 比率" id="m_dau_mau" checked>
+          <label class="form-check-label small" for="m_dau_mau">DAU/MAU 比率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="使用时长与频率" id="m_duration">
+          <label class="form-check-label small" for="m_duration">使用时长与频率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="核心功能使用率" id="m_core_feat" checked>
+          <label class="form-check-label small" for="m_core_feat">核心功能使用率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="页面浏览量 (PV)" id="m_pv">
+          <label class="form-check-label small" for="m_pv">页面浏览量 (PV)</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 💰 商业与财务 -->
+    <div class="card mb-2">
+      <div class="card-header py-2 small fw-semibold text-warning">💰 商业与财务</div>
+      <div class="card-body py-2 px-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户终身价值 (LTV)" id="m_ltv">
+          <label class="form-check-label small" for="m_ltv">客户终身价值 (LTV)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="LTV/CAC 比率" id="m_ltv_cac">
+          <label class="form-check-label small" for="m_ltv_cac">LTV/CAC 比率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="月度/年度经常性收入 (MRR/ARR)" id="m_mrr">
+          <label class="form-check-label small" for="m_mrr">月度/年度经常性收入 (MRR/ARR)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="客单价 (AOV)" id="m_aov">
+          <label class="form-check-label small" for="m_aov">客单价 (AOV)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="复购率" id="m_repurchase" checked>
+          <label class="form-check-label small" for="m_repurchase">复购率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="购物车放弃率" id="m_cart_abandon">
+          <label class="form-check-label small" for="m_cart_abandon">购物车放弃率</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="营收及营收增长率" id="m_revenue">
+          <label class="form-check-label small" for="m_revenue">营收及营收增长率</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- ❤️ 用户满意度与忠诚度 -->
+    <div class="card mb-2">
+      <div class="card-header py-2 small fw-semibold text-danger">❤️ 用户满意度与忠诚度</div>
+      <div class="card-body py-2 px-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="净推荐值 (NPS)" id="m_nps">
+          <label class="form-check-label small" for="m_nps">净推荐值 (NPS)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户满意度 (CSAT)" id="m_csat">
+          <label class="form-check-label small" for="m_csat">客户满意度 (CSAT)</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="用户反馈评分/评论" id="m_review">
+          <label class="form-check-label small" for="m_review">用户反馈评分/评论</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户服务请求量/解决率" id="m_ticket">
+          <label class="form-check-label small" for="m_ticket">客户服务请求量/解决率</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 🎯 产品与市场契合度 -->
+    <div class="card mb-2">
+      <div class="card-header py-2 small fw-semibold text-info">🎯 产品与市场契合度</div>
+      <div class="card-body py-2 px-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="产品-市场匹配 (PMF)" id="m_pmf" checked>
+          <label class="form-check-label small" for="m_pmf">产品-市场匹配 (PMF)</label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">实验假设（可选）</label>
+    <input type="text" class="form-control" name="hypothesis" placeholder="例如：延长试用期可提升购买转化">
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">分组配置</label>
+    <div class="row">
+      <div class="col">
+        <label class="form-label small text-muted">A 组名称</label>
+        <input type="text" class="form-control" name="group_a" value="对照组" placeholder="如：对照组">
+      </div>
+      <div class="col">
+        <label class="form-label small text-muted">B 组名称</label>
+        <input type="text" class="form-control" name="group_b" value="实验组" placeholder="如：实验组">
+      </div>
+    </div>
+    <div class="row mt-2">
+      <div class="col">
+        <label class="form-label small text-muted">每组用户数</label>
+        <input type="number" class="form-control" name="users_per_group" value="10" min="1" max="50">
+      </div>
+      <div class="col">
+        <label class="form-label small text-muted">模拟轮次</label>
+        <input type="number" class="form-control" name="rounds" value="1" min="1" max="10">
+      </div>
+    </div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">复用已保存数据</label>
+    <select class="form-select" name="reuse_simulation">
+      <option value="">新建模拟</option>
+      {% for s in simulations %}
+      <option value="{{ s.simulation_id }}">{{ s.simulation_id }}（{{ s.user_count }} 用户）</option>
+      {% endfor %}
+    </select>
+    <div class="form-text">选择已保存的模拟数据可直接复用，无需重新调用 LLM。</div>
+  </div>
+
+  <button type="submit" class="btn btn-primary" id="runSimulationBtn">运行模拟</button>
+</form>
+
+<!-- ⏳ 模拟进度模态弹窗（全屏居中覆盖 + UI 锁定） -->
+<div class="modal fade" id="simulationProgressModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-body text-center py-5">
+        <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;">
+          <span class="visually-hidden">加载中...</span>
+        </div>
+        <h5 class="mb-1">模拟正在运行中，请耐心等待...</h5>
+        <p class="text-muted small mb-4">LLM 正在生成行为序列，进度实时更新</p>
+        <div class="progress" style="height: 24px;">
+          <div class="progress-bar progress-bar-striped progress-bar-animated" id="simProgressBar"
+               role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+            <span id="simProgressText">0%</span>
+          </div>
+        </div>
+        <div class="mt-2 small text-muted">
+          <span id="simProgressDetail">准备中...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<a href="/step3" class="btn btn-outline-secondary mt-3">&larr; 上一步</a>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// 模拟进度模态框 — 异步启动 + 轮询
+(function () {
+  const form = document.querySelector('form[action="/step4"]');
+  if (!form) return;
+
+  form.addEventListener("submit", async function (e) {
+    // 复用已有模拟时不弹窗
+    const reuseSelect = form.querySelector('select[name="reuse_simulation"]');
+    if (reuseSelect && reuseSelect.value) return;
+
+    e.preventDefault();
+
+    // 收集表单数据
+    const fd = new FormData(form);
+    const payload = {
+      profile_id: fd.get("profile_id"),
+      project_id: "web",
+      metrics: fd.getAll("metrics[]"),
+      experiment: {
+        model: "ab_test",
+        hypothesis: fd.get("hypothesis") || "",
+        groups: [
+          { name: "A", label: fd.get("group_a") || "对照组", description: "基准方案", count: parseInt(fd.get("users_per_group") || "10") },
+          { name: "B", label: fd.get("group_b") || "实验组", description: "实验方案", count: parseInt(fd.get("users_per_group") || "10") },
+        ],
+      },
+      rounds: parseInt(fd.get("rounds") || "1"),
+    };
+
+    // 显示模态弹窗
+    const modalEl = document.getElementById("simulationProgressModal");
+    const modal = new bootstrap.Modal(modalEl);
+    modal.show();
+
+    const bar = document.getElementById("simProgressBar");
+    const text = document.getElementById("simProgressText");
+    const detail = document.getElementById("simProgressDetail");
+
+    function updateProgress(percent, msg) {
+      bar.style.width = percent + "%";
+      bar.setAttribute("aria-valuenow", percent);
+      text.textContent = Math.round(percent) + "%";
+      if (msg) detail.textContent = msg;
+    }
+
+    try {
+      // 启动异步模拟
+      const startResp = await fetch("/api/simulation/start-async", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const startData = await startResp.json();
+      if (!startResp.ok) throw new Error(startData.error || "启动失败");
+      const taskId = startData.task_id;
+
+      // 轮询进度
+      let pollCount = 0;
+      while (true) {
+        const progResp = await fetch("/api/simulation/progress?task_id=" + taskId);
+        const progData = await progResp.json();
+        if (!progResp.ok) throw new Error(progData.error || "查询进度失败");
+
+        const p = progData.progress;
+        updateProgress(p.percent, p.done + " / " + p.total + " 批已完成");
+
+        if (p.completed) {
+          if (p.error) throw new Error(p.error);
+          // 完成后跳转到结果页面
+          window.location.href = "/step4?result=" + p.simulation_id;
+          return;
+        }
+
+        pollCount++;
+        await new Promise(r => setTimeout(r, 800));
+      }
+    } catch (err) {
+      updateProgress(0, "错误: " + err.message);
+      setTimeout(() => modal.hide(), 3000);
+    }
+  });
+})();
+</script>
 {% endblock %}

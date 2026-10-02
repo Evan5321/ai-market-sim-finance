@@ -42,5 +42,7 @@ class AnthropicProvider(LLMProvider):
         )
 
 
-def create_provider(*, api_key: str, model: str, timeout: int = 120) -> LLMProvider:
+def create_provider(
+    *, api_key: str, model: str, timeout: int = 120, base_url: str | None = None
+) -> LLMProvider:
     return AnthropicProvider(api_key=api_key, model=model, timeout=timeout)

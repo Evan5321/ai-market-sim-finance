@@ -1,6 +1,4 @@
-"""静态资源与导出下载（JSON / CSV / PNG）。"""
+"""静态资源蓝图（导出端点已实现在 api.py 的 /api/export/* 路由下）。"""
 from flask import Blueprint
 
 bp = Blueprint("assets", __name__)
-
-# TODO(T5.7): 实现 JSON / CSV / PNG 导出下载路由

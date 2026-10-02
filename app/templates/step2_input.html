@@ -1,7 +1,59 @@
 {% extends "base.html" %}
 {% block title %}Step 2 · 输入与配置{% endblock %}
 {% block content %}
-<h3>输入与配置</h3>
-{# TODO(T5.2): 根据 entry 类型渲染产品参数表单或商业问题表单 + 测算模型下拉 + 数量/轮次配置 #}
-<p class="text-muted">该页面待实现：产品参数 / 商业问题输入，测算模型选择（如 A/B 测试），画像数量与模拟轮次配置。</p>
+<h3 class="mb-1">输入与配置</h3>
+<p class="text-muted mb-4">根据选择的入口，填写产品参数或商业问题，并选择测算模型。</p>
+
+<form method="POST" action="/step3">
+  {% if show_build_product %}
+    <div class="card p-4 mb-4">
+      <h5 class="card-title mb-3">产品参数</h5>
+      <div class="mb-3">
+        <label class="form-label fw-bold">产品名称</label>
+        <input type="text" class="form-control" name="product_name" placeholder="例如：AI 记账助手">
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-bold">性能描述</label>
+        <textarea class="form-control" name="product_performance" rows="3" placeholder="描述产品性能、技术特点"></textarea>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-bold">主要用途</label>
+        <input type="text" class="form-control" name="product_usage" placeholder="例如：个人记账、企业财务分析">
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-bold">特色卖点</label>
+        <textarea class="form-control" name="product_features" rows="3" placeholder="列出产品独特优势"></textarea>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if show_business_question %}
+    <div class="card p-4 mb-4">
+      <h5 class="card-title mb-3">商业问题</h5>
+      <div class="mb-3">
+        <label class="form-label fw-bold">问题描述</label>
+        <textarea class="form-control" name="business_question" rows="3" placeholder="例如：免费试用期从7天延长至14天对用户留存率的影响"></textarea>
+      </div>
+      <div class="mb-3">
+        <label class="form-label fw-bold">假设陈述</label>
+        <textarea class="form-control" name="hypothesis" rows="2" placeholder="例如：延长试用期可提升用户留存率"></textarea>
+      </div>
+    </div>
+  {% endif %}
+
+  <div class="card p-4 mb-4">
+    <h5 class="card-title mb-3">测算模型</h5>
+    <div class="mb-3">
+      <label class="form-label fw-bold">选择模型</label>
+      <select class="form-select" name="measurement_model">
+        <option value="ab_test">A/B 测试</option>
+        <option value="before_after">前后对比测试</option>
+        <option value="multi_variate">多变量测试</option>
+      </select>
+    </div>
+  </div>
+
+  <button type="submit" class="btn btn-primary">下一步：生成用户画像</button>
+  <a href="/" class="btn btn-outline-secondary mt-3">&larr; 上一步</a>
+</form>
 {% endblock %}

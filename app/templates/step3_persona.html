@@ -1,7 +1,128 @@
 {% extends "base.html" %}
 {% block title %}Step 3 · 生成用户画像{% endblock %}
 {% block content %}
-<h3>生成用户画像</h3>
-{# TODO(T5.3): 属性调查表单、生成进度条、画像列表、复用选择 #}
-<p class="text-muted">该页面待实现：调用 LLM 生成用户画像（JSON 保存，可复用以节省 Token）。</p>
+<h3 class="mb-1">生成用户画像</h3>
+<p class="text-muted mb-4">调用 LLM 生成虚拟消费者画像（属性 + 行为特征），结果保存为 JSON，可复用。</p>
+
+{% if reused_profile %}
+<div class="alert alert-success d-flex justify-content-between align-items-center">
+  <div>
+    <strong>已复用画像：{{ reused_profile.profile_id }}</strong>
+    <div class="small text-muted">
+      {{ reused_profile.personas|length }} 个画像 · 项目 {{ reused_profile.project_id }} · 厂商 {{ reused_profile.llm_meta.get('vendor', '') }}
+    </div>
+  </div>
+  <form method="GET" action="/step3" class="m-0">
+    <input type="hidden" name="cancel" value="1">
+    <button type="submit" class="btn btn-outline-secondary btn-sm">取消复用，重新生成</button>
+  </form>
+</div>
+
+<form method="POST" action="/step4" class="card p-4 mb-4">
+  <input type="hidden" name="reused_profile_id" value="{{ reused_profile.profile_id }}">
+  <div class="mb-3">
+    <label class="form-label fw-bold">复用画像预览</label>
+    <div class="list-group">
+      {% for p in reused_profile.personas %}
+      <div class="list-group-item">
+        <div class="fw-bold">{{ p.user_id }}</div>
+        <div class="small text-muted">
+          {% if p.attributes %}
+            {% for k, v in p.attributes.items() %}<span class="badge text-bg-light me-1">{{ k }}：{{ v }}</span>{% endfor %}
+          {% else %}
+            <span class="text-muted">（无属性）</span>
+          {% endif %}
+        </div>
+        <div class="small">
+          <span class="badge text-bg-light">{{ p.behavior_features|join(', ') }}</span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <button type="submit" class="btn btn-primary">下一步：模拟交互</button>
+</form>
+{% else %}
+<form method="POST" action="/step4" class="card p-4 mb-4">
+  <div class="mb-3">
+    <label class="form-label fw-bold">用户属性调查（可选）</label>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="attributes[]" value="年龄" checked>
+      <label class="form-check-label">年龄</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="attributes[]" value="收入" checked>
+      <label class="form-check-label">收入</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="attributes[]" value="技术熟练度" checked>
+      <label class="form-check-label">技术熟练度</label>
+    </div>
+    <div>
+      <textarea class="form-control" name="attributes[]" rows="2" placeholder="请输入希望添加的属性"></textarea>
+    </div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">画像数量</label>
+    <input type="number" class="form-control" name="persona_count" value="10" min="1" max="50">
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">生成进度</label>
+    <div class="progress">
+      <div class="progress-bar" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+    </div>
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label fw-bold">复用已保存画像</label>
+    <div>
+      <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#personaBrowserModal">
+        打开用户画像浏览器
+      </button>
+    </div>
+    <div class="form-text">浏览本地画像库，选择一组画像直接复用，无需重新调用 LLM 生成。</div>
+  </div>
+
+  <button type="submit" class="btn btn-primary">下一步：模拟交互</button>
+</form>
+{% endif %}
+
+
+
+<a href="/step2" class="btn btn-outline-secondary mt-3">&larr; 上一步</a>
+
+<!-- 复用画像的专用提交表单（由用户画像浏览器确认后触发） -->
+<form id="personaReuseForm" method="POST" action="/step3" class="d-none">
+  <input type="hidden" name="selected_profile_id" id="personaSelectedProfileId">
+</form>
+
+<!-- 用户画像浏览器：浏览本地画像库并选择复用 -->
+<div class="modal fade" id="personaBrowserModal" tabindex="-1" aria-labelledby="personaBrowserLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="personaBrowserLabel">用户画像浏览器</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted">选择一组已保存的用户画像直接复用（无需重新调用 LLM 生成）。</p>
+        <div id="personaBrowserLoading" class="text-center py-4">
+          <div class="spinner-border text-primary" role="status"></div>
+          <div class="mt-2 text-muted">正在加载本地画像库…</div>
+        </div>
+        <div id="personaBrowserEmpty" class="alert alert-info d-none">
+          本地画像库为空。请先生成用户画像。
+        </div>
+        <div id="personaBrowserError" class="alert alert-danger d-none"></div>
+        <div id="personaBrowserList" class="list-group"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="personaBrowserConfirm" disabled>使用所选画像并继续</button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}

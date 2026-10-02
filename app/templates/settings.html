@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}LLM 厂商设置{% endblock %}
+{% block content %}
+<h3 class="mb-1">LLM 厂商设置</h3>
+<p class="text-muted mb-4">查看当前 LLM 配置状态。API Key 从环境变量读取，不在此页面暴露。</p>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">当前激活厂商</h5>
+  <div class="alert alert-primary">
+    <strong>{{ current_vendor }}</strong>
+    <span class="badge text-bg-light ms-2">已激活</span>
+  </div>
+</div>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">厂商状态</h5>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle">
+      <thead>
+        <tr><th>厂商</th><th>模型</th><th>API Key 状态</th><th>状态</th></tr>
+      </thead>
+      <tbody>
+        {% for v in vendors %}
+        <tr>
+          <td><strong>{{ v.name }}</strong></td>
+          <td><code>{{ v.model }}</code></td>
+          <td>
+            {% if v.configured %}
+            <span class="badge text-bg-success">已配置</span>
+            {% else %}
+            <span class="badge text-bg-secondary">未配置</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if v.is_active %}
+            <span class="badge text-bg-primary">当前使用</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card p-4 mb-4">
+  <h5 class="card-title mb-3">调用参数</h5>
+  <div class="row">
+    <div class="col-md-3 mb-2">
+      <div class="border rounded p-2 text-center">
+        <div class="text-muted small">并发数</div>
+        <div class="fw-bold">{{ config.max_workers }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 mb-2">
+      <div class="border rounded p-2 text-center">
+        <div class="text-muted small">重试次数</div>
+        <div class="fw-bold">{{ config.max_retries }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 mb-2">
+      <div class="border rounded p-2 text-center">
+        <div class="text-muted small">单次最大 Token</div>
+        <div class="fw-bold">{{ config.max_tokens_per_call }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 mb-2">
+      <div class="border rounded p-2 text-center">
+        <div class="text-muted small">请求超时（秒）</div>
+        <div class="fw-bold">{{ config.request_timeout }}</div>
+      </div>
+    </div>
+    <div class="col-md-3 mb-2">
+      <div class="border rounded p-2 text-center">
+        <div class="text-muted small">Token 预算（$）</div>
+        <div class="fw-bold">${{ config.token_budget_usd }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="alert alert-info">
+  <h6 class="alert-heading">切换厂商</h6>
+  <p class="mb-0">设置环境变量 <code>LLM_DEFAULT_VENDOR</code> 为目标厂商名（如 <code>siliconflow</code>），然后重启应用即可切换。</p>
+</div>
+
+<a href="/" class="btn btn-outline-secondary">&larr; 返回首页</a>
+<a href="/usage" class="btn btn-outline-primary ms-2">查看用量统计</a>
+{% endblock %}
