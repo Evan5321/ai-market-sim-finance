@@ -166,9 +166,23 @@ class SimulationService:
         metrics_list = metrics or []
         rounds = max(1, rounds)
 
+        # M1: 指标注册表解析 —— 已知指标映射为定义（供落盘），未知项仅保留在提示词中
+        from app.services.metrics.registry import get_registry
+
+        resolved_metrics, unknown_items = get_registry().resolve_with_unknown(
+            metrics_list
+        )
+        prompt_metric_labels = [d.name for d in resolved_metrics] + unknown_items
+
         # 构造提示词上下文
-        experiment_text = self._build_experiment_text(experiment, groups, metrics=metrics_list)
-        metrics_text = "、".join(metrics_list) if metrics_list else "（由 LLM 自主判断所有指标）"
+        experiment_text = self._build_experiment_text(
+            experiment, groups, metrics=prompt_metric_labels
+        )
+        metrics_text = (
+            "、".join(prompt_metric_labels)
+            if prompt_metric_labels
+            else "（由 LLM 自主判断所有指标）"
+        )
         # T6.2: 请求压缩 — 仅保留画像关键字段，减少 prompt token 消耗
         persona_json = json.dumps(
             [{"user_id": p.user_id, "attributes": p.attributes,
@@ -302,7 +316,9 @@ class SimulationService:
             simulation_id=simulation_id,
             project_id=project_id,
             profile_id=profile_id,
-            experiment=self._build_experiment_record(experiment, groups),
+            experiment=self._build_experiment_record(
+                experiment, groups, resolved_metrics=resolved_metrics, rounds=rounds
+            ),
             users=all_users,
             llm_meta={
                 "vendor": self.provider.vendor,
@@ -422,9 +438,24 @@ class SimulationService:
         return "\n".join(parts)
 
     def _build_experiment_record(
-        self, experiment: dict, groups: list[ExperimentGroup]
+        self,
+        experiment: dict,
+        groups: list[ExperimentGroup],
+        resolved_metrics: list | None = None,
+        rounds: int = 1,
     ) -> dict:
-        """构造落盘 experiment 字段（含分组配置）。"""
+        """构造落盘 experiment 字段（含分组配置与指标选择，M1）。
+
+        - metrics：勾选指标的 metric_id 列表（注册表解析后）；
+        - metrics_snapshot：定义快照 [{metric_id, name, category}]，
+          冻结当时展示信息，注册表后续变更不影响历史模拟复现；
+        - rounds：模拟轮次（M2），指标引擎据此推导 by_round。
+        旧模拟数据无这些字段时，分析层回退为计算全部可计算指标。
+        """
         record = dict(experiment)
         record["groups"] = [g.model_dump() for g in groups]
+        definitions = list(resolved_metrics or [])
+        record["metrics"] = [d.metric_id for d in definitions]
+        record["metrics_snapshot"] = [d.snapshot() for d in definitions]
+        record["rounds"] = max(1, int(rounds))
         return record

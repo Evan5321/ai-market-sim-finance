@@ -12,8 +12,9 @@ logger = logging.getLogger(__name__)
 
 # ========== 尝试导入 pyecharts（运行时懒加载）==========
 try:
-    from pyecharts.charts import Bar, Funnel, HeatMap, Line, Pie, Radar
+    from pyecharts.charts import Bar, Funnel, Grid, Line, Pie, Radar
     from pyecharts import options as opts
+    from pyecharts.commons.utils import JsCode
     _PYECHARTS_AVAILABLE = True
 except ImportError:
     _PYECHARTS_AVAILABLE = False
@@ -45,7 +46,8 @@ def _render_fragment(chart) -> str:
     chart_id = chart.chart_id
     width = chart.width or "100%"
     height = chart.height or "360px"
-    option = chart.dump_options_with_quotes().replace("</", "<\\/")
+    # dump_options 会还原 JsCode（如 tooltip formatter 函数）；with_quotes 会把函数包成字符串
+    option = chart.dump_options().replace("</", "<\\/")
     return (
         f'<div id="{chart_id}" class="chart-container" '
         f'style="width: {width}; height: {height};"></div>'
@@ -121,71 +123,111 @@ def pie_chart_conversion_distribution(metrics: dict[str, Any]) -> str:
     return _render_fragment(pie)
 
 
+# 排行图最多展示的条目数（超出部分看下方交叉分析表），避免图表被压扁看不清
+_RANK_MAX_ROWS = 24
+# 转化率热力配色：由低到高（均保证在白色卡片上有足够对比度）
+_RATE_COLORS = ["#4292c6", "#2c7fb8", "#1b6fa8", "#0d5490", "#08306b"]
+
+
+def _rate_color(rate_pct: float) -> str:
+    """按转化率（0~100）取热力配色，转化率越高颜色越深。"""
+    if rate_pct >= 80:
+        return _RATE_COLORS[4]
+    if rate_pct >= 60:
+        return _RATE_COLORS[3]
+    if rate_pct >= 40:
+        return _RATE_COLORS[2]
+    if rate_pct >= 20:
+        return _RATE_COLORS[1]
+    return _RATE_COLORS[0]
+
+
 def heatmap_attribute_conversion(cross_data: list[dict[str, Any]]) -> str:
-    """热力图：画像属性 × 转化率。
+    """画像属性 × 转化率：热力配色排行图。
+
+    各属性有各自独立的取值集合，无法拼成规整矩阵（共用一条 x 轴会留下大片空白、
+    轴标签互相重叠），因此改为按转化率降序的横向条形图：条长表示转化率，颜色深浅
+    同样表达转化率高低，兼顾可读性与“热力”语义。
 
     Args:
         cross_data: analysis_service.cross_aggregation() 的输出
 
     Returns:
-        HTML 代码（热力图）。数据不足以生成时返回空字符串。
+        HTML 代码。数据不足以生成时返回空字符串。
     """
     if not _check_pyecharts():
         return ""
-    if not cross_data:
+
+    rows = [r for r in cross_data if r.get("total")]
+    if not rows:
         return ""
 
-    # 提取属性名和取值
-    attributes = sorted(set(r["attribute"] for r in cross_data))
-    # 按属性分组取值
-    attr_values: dict[str, list[str]] = {}
-    for r in cross_data:
-        attr_values.setdefault(r["attribute"], []).append(r["value"])
+    rows.sort(key=lambda r: (-float(r.get("rate") or 0.0), -int(r.get("total") or 0)))
+    total_rows = len(rows)
+    rows = rows[:_RANK_MAX_ROWS]
 
-    if len(attributes) < 1:
-        return ""
+    labels: list[str] = []
+    series_data: list[dict[str, Any]] = []
+    for r in rows:
+        full = f'{r["attribute"]} · {r["value"]}'
+        labels.append(full if len(full) <= 26 else full[:25] + "…")
+        rate_pct = round(float(r.get("rate") or 0.0) * 100, 1)
+        series_data.append({
+            "value": rate_pct,
+            "full": full,
+            "total": int(r.get("total") or 0),
+            "converted": int(r.get("converted") or 0),
+            "itemStyle": {"color": _rate_color(rate_pct)},
+        })
 
-    # 构造热力图数据：每行为一个属性，列为各取值
-    all_values: list[str] = []
-    value_set: set[str] = set()
-    for attr in attributes:
-        for v in attr_values.get(attr, []):
-            if v not in value_set:
-                all_values.append(v)
-                value_set.add(v)
+    subtitle = "按转化率降序排列，颜色越深转化率越高"
+    if total_rows > _RANK_MAX_ROWS:
+        subtitle += f"（共 {total_rows} 项，仅展示前 {_RANK_MAX_ROWS} 项）"
 
-    if not all_values:
-        return ""
+    height = max(320, len(series_data) * 26 + 120)
 
-    # 构造 (属性索引, 取值索引, 转化率) 三元组
-    heat_data: list[list] = []
-    for r in cross_data:
-        attr_idx = attributes.index(r["attribute"])
-        val_idx = all_values.index(r["value"])
-        heat_data.append([attr_idx, val_idx, round(r["rate"] * 100, 1)])
-
-    hm = (
-        HeatMap(init_opts=opts.InitOpts(width="100%", height=f"{max(300, len(attributes) * 60)}px"))
-        .add_xaxis(all_values)
+    bar = (
+        Bar()
+        .add_xaxis(labels)
         .add_yaxis(
             series_name="转化率",
-            yaxis_data=attributes,
-            value=heat_data,
-            label_opts=opts.LabelOpts(formatter="{c}%"),
-        )
-        .set_global_opts(
-            title_opts=opts.TitleOpts(title="画像属性 × 转化率"),
-            xaxis_opts=opts.AxisOpts(name="属性取值", axislabel_opts=opts.LabelOpts(rotate=30)),
-            yaxis_opts=opts.AxisOpts(name="属性"),
-            visualmap_opts=opts.VisualMapOpts(
-                min_=0, max_=100,
-                range_color=["#f0f9e8", "#bae4bc", "#7bccc4", "#2b8cbe", "#08589e"],
-                is_show=True,
+            y_axis=series_data,
+            label_opts=opts.LabelOpts(
+                position="right",
+                formatter=JsCode("function (p) { return Number(p.value).toFixed(1) + '%'; }"),
             ),
-            tooltip_opts=opts.TooltipOpts(formatter="{b}<br/>{a}: {c}%"),
+            itemstyle_opts=opts.ItemStyleOpts(border_radius=[0, 4, 4, 0]),
+        )
+        .reversal_axis()
+        .set_global_opts(
+            title_opts=opts.TitleOpts(title="画像属性 × 转化率", subtitle=subtitle),
+            xaxis_opts=opts.AxisOpts(
+                name="转化率 (%)", min_=0, max_=100,
+                axislabel_opts=opts.LabelOpts(formatter="{value}%"),
+            ),
+            yaxis_opts=opts.AxisOpts(
+                name="属性 · 取值",
+                is_inverse=True,  # 类目轴默认首项在底部，反转后最高转化率排在最上
+                axislabel_opts=opts.LabelOpts(font_size=11),
+                axisline_opts=opts.AxisLineOpts(is_show=False),
+                axistick_opts=opts.AxisTickOpts(is_show=False),
+            ),
+            tooltip_opts=opts.TooltipOpts(
+                trigger="item",
+                formatter=JsCode(
+                    "function (p) { var d = p.data;"
+                    " return '<b>' + d.full + '</b><br/>转化率：' + d.value + '%'"
+                    " + '<br/>转化数 / 用户数：' + d.converted + ' / ' + d.total; }"
+                ),
+            ),
         )
     )
-    return _render_fragment(hm)
+    # 左侧留出类别标签空间（Bar 本身不支持设置 grid，需包一层 Grid）
+    grid = Grid(init_opts=opts.InitOpts(width="100%", height=f"{height}px"))
+    grid.add(bar, grid_opts=opts.GridOpts(
+        pos_left="30%", pos_right="9%", pos_top=70, pos_bottom=70,
+    ))
+    return _render_fragment(grid)
 
 
 # ========== T4.5 补充图表 ==========

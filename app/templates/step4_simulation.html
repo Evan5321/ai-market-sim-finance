@@ -53,128 +53,21 @@
     <label class="form-label fw-bold">目标指标调查（来自 HEADS 框架）</label>
     <p class="text-muted small mb-2">选择你希望模拟中重点分析的数据指标，LLM 将按需生成对应的行为事件。</p>
 
-    <!-- 📊 用户获取与增长 -->
+    {# 指标复选框由指标注册表驱动（EP-1）：新增指标仅需在 data/metric_registry/ 追加定义 #}
+    {% for cat in metric_categories %}
     <div class="card mb-2">
-      <div class="card-header py-2 small fw-semibold text-primary">📊 用户获取与增长</div>
+      <div class="card-header py-2 small fw-semibold text-{{ cat.color }}">{{ cat.icon }} {{ cat.label }}</div>
       <div class="card-body py-2 px-3">
+        {% for m in cat.metrics %}
         <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="新增用户数/下载量" id="m_download">
-          <label class="form-check-label small" for="m_download">新增用户数/下载量</label>
+          <input class="form-check-input" type="checkbox" name="metrics[]" value="{{ m.metric_id }}"
+                 id="m_{{ m.metric_id }}" {% if m.default_selected %}checked{% endif %}>
+          <label class="form-check-label small" for="m_{{ m.metric_id }}" title="{{ m.description }}">{{ m.name }}</label>
         </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="获客成本 (CAC)" id="m_cac">
-          <label class="form-check-label small" for="m_cac">获客成本 (CAC)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="激活率" id="m_activation" checked>
-          <label class="form-check-label small" for="m_activation">激活率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="渠道转化率" id="m_channel">
-          <label class="form-check-label small" for="m_channel">渠道转化率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="病毒传播系数" id="m_viral">
-          <label class="form-check-label small" for="m_viral">病毒传播系数</label>
-        </div>
+        {% endfor %}
       </div>
     </div>
-
-    <!-- 📈 用户活跃与参与 -->
-    <div class="card mb-2">
-      <div class="card-header py-2 small fw-semibold text-success">📈 用户活跃与参与</div>
-      <div class="card-body py-2 px-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="活跃用户数 (DAU/WAU/MAU)" id="m_dau">
-          <label class="form-check-label small" for="m_dau">活跃用户数 (DAU/WAU/MAU)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="DAU/MAU 比率" id="m_dau_mau" checked>
-          <label class="form-check-label small" for="m_dau_mau">DAU/MAU 比率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="使用时长与频率" id="m_duration">
-          <label class="form-check-label small" for="m_duration">使用时长与频率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="核心功能使用率" id="m_core_feat" checked>
-          <label class="form-check-label small" for="m_core_feat">核心功能使用率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="页面浏览量 (PV)" id="m_pv">
-          <label class="form-check-label small" for="m_pv">页面浏览量 (PV)</label>
-        </div>
-      </div>
-    </div>
-
-    <!-- 💰 商业与财务 -->
-    <div class="card mb-2">
-      <div class="card-header py-2 small fw-semibold text-warning">💰 商业与财务</div>
-      <div class="card-body py-2 px-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户终身价值 (LTV)" id="m_ltv">
-          <label class="form-check-label small" for="m_ltv">客户终身价值 (LTV)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="LTV/CAC 比率" id="m_ltv_cac">
-          <label class="form-check-label small" for="m_ltv_cac">LTV/CAC 比率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="月度/年度经常性收入 (MRR/ARR)" id="m_mrr">
-          <label class="form-check-label small" for="m_mrr">月度/年度经常性收入 (MRR/ARR)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="客单价 (AOV)" id="m_aov">
-          <label class="form-check-label small" for="m_aov">客单价 (AOV)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="复购率" id="m_repurchase" checked>
-          <label class="form-check-label small" for="m_repurchase">复购率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="购物车放弃率" id="m_cart_abandon">
-          <label class="form-check-label small" for="m_cart_abandon">购物车放弃率</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="营收及营收增长率" id="m_revenue">
-          <label class="form-check-label small" for="m_revenue">营收及营收增长率</label>
-        </div>
-      </div>
-    </div>
-
-    <!-- ❤️ 用户满意度与忠诚度 -->
-    <div class="card mb-2">
-      <div class="card-header py-2 small fw-semibold text-danger">❤️ 用户满意度与忠诚度</div>
-      <div class="card-body py-2 px-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="净推荐值 (NPS)" id="m_nps">
-          <label class="form-check-label small" for="m_nps">净推荐值 (NPS)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户满意度 (CSAT)" id="m_csat">
-          <label class="form-check-label small" for="m_csat">客户满意度 (CSAT)</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="用户反馈评分/评论" id="m_review">
-          <label class="form-check-label small" for="m_review">用户反馈评分/评论</label>
-        </div>
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="客户服务请求量/解决率" id="m_ticket">
-          <label class="form-check-label small" for="m_ticket">客户服务请求量/解决率</label>
-        </div>
-      </div>
-    </div>
-
-    <!-- 🎯 产品与市场契合度 -->
-    <div class="card mb-2">
-      <div class="card-header py-2 small fw-semibold text-info">🎯 产品与市场契合度</div>
-      <div class="card-body py-2 px-3">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="metrics[]" value="产品-市场匹配 (PMF)" id="m_pmf" checked>
-          <label class="form-check-label small" for="m_pmf">产品-市场匹配 (PMF)</label>
-        </div>
-      </div>
-    </div>
+    {% endfor %}
   </div>
 
   <div class="mb-3">

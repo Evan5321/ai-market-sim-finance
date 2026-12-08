@@ -114,9 +114,9 @@
         {% if charts.pie %}{{ charts.pie|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
       </div>
     </div>
-    <div class="col-md-6 mb-3">
+    <div class="col-12 mb-3">
       <div class="border rounded p-2">
-        <h6 class="text-center text-muted small mb-2">热力图：画像属性 × 转化率</h6>
+        <h6 class="text-center text-muted small mb-2">热力排行图：画像属性 × 转化率</h6>
         {% if charts.heatmap %}{{ charts.heatmap|safe }}{% else %}<div class="text-center py-4 text-muted">暂无数据</div>{% endif %}
       </div>
     </div>
@@ -142,6 +142,43 @@
     </div>
   </div>
 </div>
+
+<!-- ===== 指标分析（M3：注册表驱动，自选指标独立渲染） ===== -->
+{% if metric_selector and metric_selector.metrics %}
+<div class="card p-4 mb-4" id="metricAnalysisCard">
+  <h5 class="card-title mb-1">指标分析
+    {% if metric_selector.source == 'experiment' %}
+    <span class="badge text-bg-light border ms-1">Step 4 已选指标</span>
+    {% else %}
+    <span class="badge text-bg-light border ms-1">全量指标（未记录选择，回退）</span>
+    {% endif %}
+  </h5>
+  <p class="text-muted small mb-3">按分类筛选并选择 2-3 个关注的指标，逐项独立计算渲染（单指标数据不足时自动降级）；选择偏好会自动记忆。</p>
+
+  <!-- 分类筛选 Tabs -->
+  <div class="metric-cat-tabs mb-2" id="metricCatTabs">
+    <button type="button" class="metric-tab active" data-cat="all">全部</button>
+    {% for cat in metric_categories %}
+    <button type="button" class="metric-tab" data-cat="{{ cat.key }}">{{ cat.icon }} {{ cat.label }}</button>
+    {% endfor %}
+  </div>
+
+  <!-- 指标选择 chips -->
+  <div class="metric-chips" id="metricChips"></div>
+
+  <div class="d-flex align-items-center gap-2 flex-wrap mt-3 mb-1">
+    <span class="text-muted small" id="metricSelectionHint">已选 0/3</span>
+    <button type="button" class="btn btn-primary btn-sm" id="metricComputeBtn" disabled>计算所选指标</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="metricResetBtn">清空选择</button>
+    <span class="text-muted small" id="metricComputeStatus"></span>
+  </div>
+
+  <!-- 计算结果区（逐指标独立渲染） -->
+  <div id="metricResults" class="mt-2"></div>
+</div>
+
+<script id="metricSelectorData" type="application/json">{{ metric_selector|tojson }}</script>
+{% endif %}
 
 <!-- ===== 交叉分析表 ===== -->
 {% if analysis.cross %}
@@ -233,13 +270,12 @@
 {% block scripts %}
 <script>
 function exportChartPng() {
-  // 查找第一个 echarts canvas 并导出为 PNG
+  // 查找 echarts canvas 并导出为 PNG
   var charts = document.querySelectorAll('div[_echarts_instance_]');
   if (charts.length === 0) {
     alert('未找到可导出的图表');
     return;
   }
-  // 使用 echarts 实例的 getDataURL 方法
   for (var i = 0; i < charts.length; i++) {
     var instance = echarts.getInstanceByDom(charts[i]);
     if (instance) {
@@ -252,4 +288,364 @@ function exportChartPng() {
   }
 }
 </script>
+
+{% if metric_selector and metric_selector.metrics %}
+<script>
+/* ===== M3 指标分析卡片 ===== */
+(function () {
+  "use strict";
+
+  var SIM_ID = {{ simulation_id|tojson }};
+  var MAX_SELECT = 3;
+  var PREF_KEY = "metrics_analysis_pref_" + SIM_ID;
+
+  var selectorEl = document.getElementById("metricSelectorData");
+  if (!selectorEl) return;
+  var SELECTOR = JSON.parse(selectorEl.textContent || "{}");
+  var METRICS = Array.isArray(SELECTOR.metrics) ? SELECTOR.metrics : [];
+
+  var chipsBox = document.getElementById("metricChips");
+  var tabsBox = document.getElementById("metricCatTabs");
+  var hintEl = document.getElementById("metricSelectionHint");
+  var computeBtn = document.getElementById("metricComputeBtn");
+  var resetBtn = document.getElementById("metricResetBtn");
+  var statusEl = document.getElementById("metricComputeStatus");
+  var resultsBox = document.getElementById("metricResults");
+
+  var currentCat = "all";
+  var selected = loadPrefs();          // 已选 metric_id 列表（偏好记忆）
+  var echartsInstances = {};           // 容器 id -> echarts 实例
+  var computeSeq = 0;                  // 防止并发计算互相覆盖
+
+  // ---------- 偏好记忆（localStorage，按 simulation_id 隔离） ----------
+  function loadPrefs() {
+    try {
+      var raw = localStorage.getItem(PREF_KEY);
+      if (!raw) return [];
+      var ids = JSON.parse(raw);
+      if (!Array.isArray(ids)) return [];
+      var known = new Set(METRICS.map(function (m) { return m.metric_id; }));
+      return ids.filter(function (id) { return known.has(id); }).slice(0, MAX_SELECT);
+    } catch (e) { return []; }
+  }
+  function savePrefs() {
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(selected)); } catch (e) { /* 忽略 */ }
+  }
+
+  // ---------- 分类 Tabs ----------
+  tabsBox.addEventListener("click", function (ev) {
+    var btn = ev.target.closest(".metric-tab");
+    if (!btn) return;
+    currentCat = btn.dataset.cat || "all";
+    tabsBox.querySelectorAll(".metric-tab").forEach(function (el) {
+      el.classList.toggle("active", el === btn);
+    });
+    renderChips();
+  });
+
+  // ---------- 指标 chips ----------
+  function renderChips() {
+    chipsBox.innerHTML = "";
+    var visible = METRICS.filter(function (m) {
+      return currentCat === "all" || m.category === currentCat;
+    });
+    if (!visible.length) {
+      chipsBox.innerHTML = '<span class="text-muted small">该分类下暂无可选指标</span>';
+      return;
+    }
+    visible.forEach(function (m) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "metric-chip" + (selected.indexOf(m.metric_id) >= 0 ? " active" : "");
+      chip.dataset.metricId = m.metric_id;
+      chip.textContent = m.name;
+      chip.title = "metric_id: " + m.metric_id;
+      chip.addEventListener("click", function () { toggleMetric(m.metric_id); });
+      chipsBox.appendChild(chip);
+    });
+  }
+
+  function toggleMetric(metricId) {
+    var idx = selected.indexOf(metricId);
+    if (idx >= 0) {
+      selected.splice(idx, 1);
+    } else {
+      if (selected.length >= MAX_SELECT) {
+        flashStatus("最多同时选择 " + MAX_SELECT + " 个指标");
+        return;
+      }
+      selected.push(metricId);
+    }
+    savePrefs();
+    renderChips();
+    updateControls();
+  }
+
+  function updateControls() {
+    hintEl.textContent = "已选 " + selected.length + "/" + MAX_SELECT + "（建议 2-3 个）";
+    computeBtn.disabled = selected.length === 0;
+  }
+
+  function flashStatus(text) {
+    statusEl.textContent = text;
+    statusEl.classList.add("text-danger");
+    setTimeout(function () {
+      statusEl.textContent = "";
+      statusEl.classList.remove("text-danger");
+    }, 2200);
+  }
+
+  resetBtn.addEventListener("click", function () {
+    selected = [];
+    savePrefs();
+    renderChips();
+    updateControls();
+  });
+
+  // ---------- 计算：逐指标独立请求（单块降级） ----------
+  computeBtn.addEventListener("click", function () {
+    if (!selected.length) return;
+    computeSeq += 1;
+    var seq = computeSeq;
+    resultsBox.innerHTML = "";
+    disposeCharts();
+    statusEl.textContent = "";
+
+    selected.forEach(function (metricId) {
+      var block = renderPlaceholder(metricId);
+      fetch("/api/metrics/computed?simulation_id=" + encodeURIComponent(SIM_ID)
+            + "&metric_ids=" + encodeURIComponent(metricId))
+        .then(function (resp) {
+          if (!resp.ok) return resp.json().then(function (body) {
+            throw new Error(body.error || ("HTTP " + resp.status));
+          });
+          return resp.json();
+        })
+        .then(function (payload) {
+          if (seq !== computeSeq) return;  // 已发起新一轮计算
+          var result = (payload.results || [])[0];
+          if (!result) throw new Error("返回结果为空");
+          renderResult(metricId, result);
+        })
+        .catch(function (err) {
+          if (seq !== computeSeq) return;
+          renderDegraded(metricId, err.message || String(err));
+        });
+    });
+  });
+
+  function renderPlaceholder(metricId) {
+    var meta = findMetric(metricId) || { metric_id: metricId, name: metricId };
+    var block = document.createElement("div");
+    block.className = "metric-result-block";
+    block.id = "metricResult_" + metricId;
+    block.innerHTML =
+      '<div class="metric-result-head"><strong>' + esc(meta.name) + '</strong>' +
+      '<span class="text-muted small">计算中…</span></div>';
+    resultsBox.appendChild(block);
+    return block;
+  }
+
+  function renderDegraded(metricId, message) {
+    var meta = findMetric(metricId) || { metric_id: metricId, name: metricId };
+    var block = document.getElementById("metricResult_" + metricId);
+    if (!block) {
+      block = document.createElement("div");
+      block.className = "metric-result-block";
+      block.id = "metricResult_" + metricId;
+      resultsBox.appendChild(block);
+    }
+    block.innerHTML =
+      '<div class="metric-result-head"><strong>' + esc(meta.name) + '</strong>' +
+      '<span class="badge text-bg-secondary">数据不足</span></div>' +
+      '<div class="metric-degraded alert alert-light border py-2 small mb-0">' +
+      esc(message) + '</div>';
+  }
+
+  function renderResult(metricId, result) {
+    var block = document.getElementById("metricResult_" + metricId);
+    if (!block) return;
+
+    // 无值：单指标降级为"数据不足"，并展示引擎给出的原因
+    if (!result.has_value) {
+      var reason = (result.warnings && result.warnings.length)
+        ? result.warnings.join("；") : "无可计算的观测数据";
+      renderDegraded(metricId, reason);
+      return;
+    }
+
+    var html = '';
+    html += '<div class="metric-result-head">';
+    html += '<strong>' + esc(result.name) + '</strong>';
+    html += overallBadges(result);
+    html += '</div>';
+
+    html += '<div class="d-flex align-items-baseline gap-3 flex-wrap mb-1">';
+    html += '<span class="metric-big-value">' + fmtVal(result, result.overall.value) + '</span>';
+    html += '<span class="text-muted small">整体 n=' + esc(result.overall.sample_size) + '</span>';
+    if (result.interpretation && result.interpretation.threshold_label) {
+      html += '<span class="badge text-bg-info">评价: ' + esc(result.interpretation.threshold_label) + '</span>';
+    }
+    html += deltaBadge(result);
+    html += '</div>';
+
+    if (result.warnings && result.warnings.length) {
+      html += '<div class="text-muted small mb-1">' + result.warnings.map(esc).join("；") + '</div>';
+    }
+
+    html += '<div class="metric-chart-box" id="metricChart_' + metricId + '"></div>';
+    block.innerHTML = html;
+    drawChart(result);
+  }
+
+  function overallBadges(result) {
+    var html = '';
+    var sig = result.significance;
+    if (result.low_sample) {
+      html += '<span class="badge text-bg-light border text-muted">样本量不足</span>';
+    }
+    if (sig && sig.significant) {
+      html += '<span class="badge text-bg-success">显著 p=' + esc(sig.p_value) + '</span>';
+    } else if (sig) {
+      html += '<span class="badge text-bg-secondary">不显著</span>';
+    }
+    return html;
+  }
+
+  function deltaBadge(result) {
+    var d = result.interpretation && result.interpretation.delta;
+    if (d === null || d === undefined) return '';
+    var higherBetter = result.direction !== "lower_better";
+    var good = higherBetter ? d > 0 : d < 0;
+    var arrow = d > 0 ? "↑" : (d < 0 ? "↓" : "→");
+    var cls = good ? "text-success" : (d === 0 ? "text-muted" : "text-danger");
+    var sign = d > 0 ? "+" : "";
+    return '<span class="' + cls + ' small">B vs A: ' + arrow + sign + fmtVal(result, d) + '</span>';
+  }
+
+  // ---------- 图表 ----------
+  function drawChart(result) {
+    var box = document.getElementById("metricChart_" + result.metric_id);
+    if (!box) return;
+    var chartType = result.chart;
+    // line_trend 无轮次数据时降级为汇总卡
+    if (chartType === "line_trend" && (!result.by_round || !Object.keys(result.by_round).length)) {
+      chartType = "summary_card";
+    }
+    var groups = result.by_group || {};
+    var groupNames = Object.keys(groups);
+
+    if (chartType === "bar_compare" && groupNames.length) {
+      var chart = echarts.init(box);
+      echartsInstances["metricChart_" + result.metric_id] = chart;
+      chart.setOption({
+        grid: { left: 48, right: 24, top: 30, bottom: 28 },
+        tooltip: { trigger: "axis" },
+        xAxis: { type: "category", data: groupNames },
+        yAxis: { type: "value" },
+        series: [{
+          type: "bar",
+          barWidth: "45%",
+          data: groupNames.map(function (g) { return groups[g].value; }),
+          itemStyle: { borderRadius: [4, 4, 0, 0] },
+          label: { show: true, position: "top", formatter: function (p) {
+            return fmtVal(result, p.value);
+          } }
+        }]
+      });
+      return;
+    }
+    if (chartType === "line_trend" && result.by_round) {
+      var rounds = Object.keys(result.by_round).sort();
+      var chart = echarts.init(box);
+      echartsInstances["metricChart_" + result.metric_id] = chart;
+      chart.setOption({
+        grid: { left: 48, right: 24, top: 30, bottom: 28 },
+        tooltip: { trigger: "axis" },
+        xAxis: { type: "category", data: rounds.map(function (r) { return "第 " + r + " 轮"; }) },
+        yAxis: { type: "value" },
+        series: [{
+          type: "line",
+          smooth: true,
+          data: rounds.map(function (r) { return result.by_round[r].value; }),
+          label: { show: true, formatter: function (p) { return fmtVal(result, p.value); } }
+        }]
+      });
+      return;
+    }
+    if (chartType === "distribution" && result.distribution) {
+      var entries = Object.entries(result.distribution);
+      var chart = echarts.init(box);
+      echartsInstances["metricChart_" + result.metric_id] = chart;
+      chart.setOption({
+        tooltip: { trigger: "item" },
+        legend: { bottom: 0, type: "scroll" },
+        series: [{
+          type: "pie",
+          radius: ["35%", "65%"],
+          data: entries.map(function (pair) { return { name: pair[0], value: pair[1] }; }),
+          label: { formatter: "{b}: {c}" }
+        }]
+      });
+      return;
+    }
+    // summary_card 兜底：分组数值列表
+    var html = '<ul class="metric-group-list">';
+    if (groupNames.length) {
+      groupNames.forEach(function (g) {
+        html += '<li><span class="text-muted">' + esc(g) + '</span><strong>'
+          + fmtVal(result, groups[g].value) + '</strong><span class="text-muted small">n='
+          + esc(groups[g].sample_size) + '</span></li>';
+      });
+    } else {
+      html += '<li><span class="text-muted">整体</span><strong>'
+        + fmtVal(result, result.overall.value) + '</strong><span class="text-muted small">n='
+        + esc(result.overall.sample_size) + '</span></li>';
+    }
+    html += '</ul>';
+    box.innerHTML = html;
+    box.classList.add("is-summary");
+  }
+
+  function disposeCharts() {
+    Object.keys(echartsInstances).forEach(function (key) {
+      try { echartsInstances[key].dispose(); } catch (e) { /* 忽略 */ }
+    });
+    echartsInstances = {};
+  }
+
+  // ---------- 工具 ----------
+  function findMetric(metricId) {
+    for (var i = 0; i < METRICS.length; i++) {
+      if (METRICS[i].metric_id === metricId) return METRICS[i];
+    }
+    return null;
+  }
+
+  function fmtVal(result, value) {
+    if (value === null || value === undefined || isNaN(Number(value))) return "—";
+    var n = Number(value);
+    // decimal 可为 0（整数展示），不能用 || 判断缺省
+    var dec = typeof result.decimal === "number" ? result.decimal : 2;
+    var unit = result.unit || "";
+    var isRate = unit === "percent" || (unit === "ratio" && result.agg_type === "rate");
+    if (isRate) return (n * 100).toFixed(dec) + "%";
+    if (unit === "currency") return "¥" + n.toFixed(dec);
+    if (unit === "points" || unit === "score") return n.toFixed(dec) + " 分";
+    if (unit === "minutes") return n.toFixed(dec) + " 分钟";
+    return n.toFixed(dec);
+  }
+
+  function esc(text) {
+    return String(text === null || text === undefined ? "" : text)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // ---------- 初始化 ----------
+  renderChips();
+  updateControls();
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -24,6 +25,13 @@ if str(ROOT) not in sys.path:
 WORKDIR = Path(os.environ["E2E_WORKDIR"]).resolve()
 WORKDIR.mkdir(parents=True, exist_ok=True)
 os.chdir(WORKDIR)
+
+# 指标注册表与 data/ 同理位于仓库根目录，随临时工作目录复制一份（M1 fail-fast 需要）
+shutil.copytree(
+    ROOT / "data" / "metric_registry",
+    WORKDIR / "data" / "metric_registry",
+    dirs_exist_ok=True,
+)
 
 # ---------------------------------------------------------------------------
 # 预置数据（ID 与指标固定，测试可直接断言 50.0% / 0.0%）
@@ -63,7 +71,20 @@ PROFILE = {
 }
 
 
-def _simulation(sim_id: str, hypothesis: str, conversions: list[bool]) -> dict:
+def _simulation(
+    sim_id: str,
+    hypothesis: str,
+    conversions: list[bool],
+    metric_events: dict[str, list[dict]] | None = None,
+    experiment_extra: dict | None = None,
+) -> dict:
+    """构造预置模拟数据。
+
+    metric_events: 按 user_id 追加指标事件（M3 用，不含 trial/abandon/expired
+    子串，避免影响既有转化/留存断言）；experiment_extra: 附加 experiment 字段
+    （metrics / metrics_snapshot / rounds 等）。
+    """
+    metric_events = metric_events or {}
     users = []
     for idx, converted in enumerate(conversions, start=1):
         events = [
@@ -78,6 +99,11 @@ def _simulation(sim_id: str, hypothesis: str, conversions: list[bool]) -> dict:
                     "detail": {"order_amount": 99},
                 }
             )
+        for offset, extra in enumerate(metric_events.get(f"U-{idx:03d}", [])):
+            merged = dict(extra)
+            merged.setdefault("timestamp", f"2026-08-04T10:{20 + offset:02d}:00+08:00")
+            merged.setdefault("detail", {})
+            events.append(merged)
         users.append(
             {
                 "user_id": f"U-{idx:03d}",
@@ -87,21 +113,57 @@ def _simulation(sim_id: str, hypothesis: str, conversions: list[bool]) -> dict:
                 "conversion_stage": "purchase" if converted else None,
             }
         )
+    experiment = {
+        "model": "ab_test",
+        "hypothesis": hypothesis,
+        "groups": [
+            {"name": "A", "label": "对照组", "description": "基准方案", "count": 2},
+            {"name": "B", "label": "实验组", "description": "实验方案", "count": 2},
+        ],
+    }
+    if experiment_extra:
+        experiment.update(experiment_extra)
     return {
         "simulation_id": sim_id,
         "project_id": "web",
         "profile_id": PROFILE_ID,
-        "experiment": {
-            "model": "ab_test",
-            "hypothesis": hypothesis,
-            "groups": [
-                {"name": "A", "label": "对照组", "description": "基准方案", "count": 2},
-                {"name": "B", "label": "实验组", "description": "实验方案", "count": 2},
-            ],
-        },
+        "experiment": experiment,
         "users": users,
         "llm_meta": {"vendor": "fake", "model": "fake-model", "generated_at": "2026-08-04T10:00:00"},
     }
+
+
+# SIM_A（experiment 模式）：Step 4 勾选指标 → 落盘 metrics_snapshot，
+# Step 5 选择器仅显示这 2 个指标。事件取值：
+#   U-001(A): register + complete_onboarding + NPS 9 → 激活率 100%、NPS +100
+#   U-002(B): NPS 4（不注册）→ 激活率 0%、NPS -100
+SIM_A_METRIC_EVENTS = {
+    "U-001": [
+        {"event": "register"},
+        {"event": "complete_onboarding"},
+        {"event": "submit_nps_survey", "detail": {"score": 9}},
+    ],
+    "U-002": [
+        {"event": "submit_nps_survey", "detail": {"score": 4}},
+    ],
+}
+SIM_A_SNAPSHOT = [
+    {"metric_id": "activation_rate", "name": "激活率", "category": "growth"},
+    {"metric_id": "nps_score", "name": "净推荐值 (NPS)", "category": "satisfaction"},
+]
+
+# SIM_B（registry_fallback 模式）：不落盘指标 → 选择器回退注册表全量。
+# 两组均有 register/complete_onboarding → 激活率可计算（100%）；
+# 无 NPS 事件 → 计算 nps_score 触发"数据不足"降级（TC38）。
+SIM_B_METRIC_EVENTS = {
+    "U-001": [
+        {"event": "register"},
+        {"event": "complete_onboarding"},
+    ],
+    "U-002": [
+        {"event": "register"},
+    ],
+}
 
 
 def _seed() -> None:
@@ -115,8 +177,20 @@ def _seed() -> None:
         json.dumps(PROFILE, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
-    sim_a = _simulation(SIM_A_ID, "E2E A 组实验", [True, False])
-    sim_b = _simulation(SIM_B_ID, "E2E B 组实验", [False, False])
+    sim_a = _simulation(
+        SIM_A_ID,
+        "E2E A 组实验",
+        [True, False],
+        metric_events=SIM_A_METRIC_EVENTS,
+        experiment_extra={"rounds": 1, "metrics": ["activation_rate", "nps_score"],
+                          "metrics_snapshot": SIM_A_SNAPSHOT},
+    )
+    sim_b = _simulation(
+        SIM_B_ID,
+        "E2E B 组实验",
+        [False, False],
+        metric_events=SIM_B_METRIC_EVENTS,
+    )
     path_a = simulations_dir / f"{SIM_A_ID}.json"
     path_b = simulations_dir / f"{SIM_B_ID}.json"
     path_a.write_text(json.dumps(sim_a, ensure_ascii=False, indent=2), encoding="utf-8")

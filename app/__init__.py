@@ -8,6 +8,7 @@ from flask import Flask, session
 from app.config import Settings, get_settings
 from app.routes import api, assets, main, projects
 from app.services import test_project_service
+from app.services.metrics.registry import get_registry
 
 
 def create_app() -> Flask:
@@ -25,6 +26,9 @@ def create_app() -> Flask:
     app.register_blueprint(main.bp)
     app.register_blueprint(api.bp)
     app.register_blueprint(assets.bp)
+
+    # 指标注册表启动校验（fail-fast：非法注册条目直接阻止应用启动）
+    get_registry()
 
     @app.context_processor
     def _inject_test_project():

@@ -3,6 +3,7 @@ from flask import Blueprint, redirect, render_template, request, session, url_fo
 
 from app.routes.project_context import ensure_active_test_project
 from app.services import test_project_service
+from app.services.metrics.registry import get_registry
 
 bp = Blueprint("main", __name__)
 
@@ -391,6 +392,7 @@ def step4_simulation():
         simulation=simulation,
         error=error,
         simulations=simulations,
+        metric_categories=get_registry().categories,
     )
 
 
@@ -429,6 +431,7 @@ def step5_analysis():
     analysis_result = None
     charts = {}
     available_simulations = []
+    metric_selector = None  # M3: 指标分析卡片的可选指标（snapshot 或注册表回退）
     error = None
 
     # 加载可用模拟列表
@@ -448,6 +451,13 @@ def step5_analysis():
             error = f"模拟数据不存在: {simulation_id}"
         except Exception as e:
             error = f"分析失败: {e}"
+        # M3: 指标选择器数据（独立 try，失败不影响主体分析渲染）
+        try:
+            from app.services.metrics.engine import MetricEngine
+
+            metric_selector = MetricEngine().selector_metrics(simulation_id)
+        except Exception:
+            metric_selector = None
 
     # 项目状态推进：自动兜底的数据不属于当前项目，不写入 link
     update_fields = {} if auto_selected else {"simulation_id": simulation_id}
@@ -476,6 +486,8 @@ def step5_analysis():
         analysis=analysis_result,
         charts=charts,
         available_simulations=available_simulations,
+        metric_selector=metric_selector,
+        metric_categories=get_registry().categories,
         error=error,
         auto_selected=auto_selected,
     )

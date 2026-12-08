@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     app_port: int = 5000
     debug: bool = False
     secret_key: str = "dev-secret-change-me"
+    metric_registry_dir: str = "data/metric_registry"  # 指标注册表目录（M1）
 
     # ---- LLM 调用参数 ----
     llm_default_vendor: str = "deepseek"

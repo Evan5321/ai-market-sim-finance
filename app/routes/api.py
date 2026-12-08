@@ -275,6 +275,48 @@ def analysis_charts():
         return jsonify({"error": str(e)}), 500
 
 
+@bp.get("/metrics/computed")
+def metrics_computed():
+    """按所选指标返回计算结果（Step 5 指标分析卡片数据源，M3）。
+
+    参数：simulation_id（必填）、metric_ids（逗号分隔，可省略；
+    省略时按模拟落盘指标计算，旧数据回退注册表全量）。
+    """
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    metric_ids_param = (request.args.get("metric_ids") or "").strip()
+    metric_ids = [m.strip() for m in metric_ids_param.split(",") if m.strip()]
+
+    from app.services.metrics.engine import MetricEngine
+
+    try:
+        results = MetricEngine().compute(simulation_id, metric_ids=metric_ids or None)
+    except FileNotFoundError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"results": [r.to_dict() for r in results]})
+
+
+@bp.get("/metrics/selector")
+def metrics_selector():
+    """返回 Step 5 指标选择器数据（分类筛选 + 偏好记忆用，M3）。"""
+    simulation_id = request.args.get("simulation_id", "").strip()
+    if not simulation_id:
+        return jsonify({"error": "缺少 simulation_id"}), 400
+
+    from app.services.metrics.engine import MetricEngine
+
+    try:
+        return jsonify(MetricEngine().selector_metrics(simulation_id))
+    except FileNotFoundError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(e)}), 500
+
+
 @bp.get("/usage")
 def usage():
     """Token 用量统计（分厂商/分步骤/预估费用）。"""

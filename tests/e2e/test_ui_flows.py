@@ -362,8 +362,8 @@ def test_tc13_step4_result_query_param_and_step5_analysis(page, seeded_server):
     expect(page.locator(".display-5").nth(1)).to_have_text("2")
     # 留存率：2 个用户均有 trial 事件，仅 1 个转化且未流失 → 1/2
     expect(page.locator(".display-5").nth(2)).to_have_text("50.0%")
-    # 平均事件数：(3 + 2) / 2
-    expect(page.locator(".display-5").nth(3)).to_have_text("2.5")
+    # 平均事件数：(6 + 3) / 2（含 M3 追加的 register/onboarding/NPS 指标事件）
+    expect(page.locator(".display-5").nth(3)).to_have_text("4.5")
     expect(page.locator("h6")).to_have_count(6)
     # 图表以片段方式注入：仅加载一次本地 echarts，不重复嵌入完整 HTML 文档
     expect(page.locator("script[src*='echarts.min.js']")).to_have_count(1)
@@ -796,3 +796,132 @@ def test_tc35_new_project_draft_survives_reload(page, seeded_server):
 
     page.get_by_role("button", name="新建测试项目").click()
     expect(page.locator("#newProjectName")).to_have_value("未完成草稿")
+
+
+# ===========================================================================
+# 用例：Step5 指标分析卡片（M3：M2 计算引擎 + 选择器联调）
+# ===========================================================================
+def _open_step5(page, base: str, sim_id: str) -> None:
+    _goto(page, base, f"/step4?result={sim_id}")
+    page.get_by_role("link", name="下一步：分析与建议").click()
+    expect(page).to_have_url(re.compile(r"/step5$"))
+    expect(page.locator("#analysisDataSource code")).to_have_text(sim_id)
+
+
+def test_tc36_metric_analysis_snapshot_mode_computes_values(page, seeded_server):
+    """SIM_A 落盘 metrics_snapshot → 选择器仅 2 个 chip，计算值与引擎一致。"""
+    _open_step5(page, seeded_server, SIM_A)
+
+    # experiment 模式徽标 + 分类 tabs + 2 个指标 chip
+    expect(page.locator("#metricAnalysisCard")).to_contain_text("Step 4 已选指标")
+    expect(page.locator("#metricCatTabs .metric-tab")).to_have_count(6)  # 全部 + 5 类
+    expect(page.locator("#metricChips .metric-chip")).to_have_count(2)
+
+    # 勾选 2 个指标并计算
+    chips = page.locator("#metricChips .metric-chip")
+    chips.nth(0).click()
+    chips.nth(1).click()
+    expect(page.locator("#metricSelectionHint")).to_contain_text("已选 2/3")
+    page.locator("#metricComputeBtn").click()
+
+    results = page.locator(".metric-result-block")
+    expect(results).to_have_count(2)
+
+    # 激活率（rate+ratio → 百分比）：整体 1/2 → 50.0%，A 组 100%、B 组 0%
+    activation = results.nth(0)
+    expect(activation.locator(".metric-big-value")).to_have_text("50.0%")
+    activation_chart = activation.locator("div[_echarts_instance_]")
+    expect(activation_chart).to_have_count(1)
+
+    # API 直查：A=1/1、B=0/1
+    api = page.request.get(
+        seeded_server + f"/api/metrics/computed?simulation_id={SIM_A}&metric_ids=activation_rate"
+    )
+    assert api.ok
+    result = api.json()["results"][0]
+    assert result["by_group"]["A"]["value"] == 1.0
+    assert result["by_group"]["B"]["value"] == 0.0
+    assert result["interpretation"]["delta"] == -1.0
+
+    # NPS：A 组 +100、B 组 -100（overall 0）
+    nps = results.nth(1)
+    expect(nps.locator(".metric-big-value")).to_have_text("0 分")
+    nps_api = page.request.get(
+        seeded_server + f"/api/metrics/computed?simulation_id={SIM_A}&metric_ids=nps_score"
+    )
+    nps_result = nps_api.json()["results"][0]
+    assert nps_result["by_group"]["A"]["value"] == 100.0
+    assert nps_result["by_group"]["B"]["value"] == -100.0
+    assert nps_result["has_value"] is True
+
+
+def test_tc37_metric_analysis_fallback_mode_tabs_and_memory(page, seeded_server):
+    """SIM_B 未落盘指标 → 注册表全量回退 22 chips；分类筛选 / 上限 3 / 刷新恢复。"""
+    _open_step5(page, seeded_server, SIM_B)
+
+    expect(page.locator("#metricAnalysisCard")).to_contain_text("全量指标")
+    chips = page.locator("#metricChips .metric-chip")
+    expect(chips).to_have_count(22)
+
+    # 分类筛选：切到「用户满意度与忠诚度」→ 仅 4 个 satisfaction 指标
+    tabs = page.locator("#metricCatTabs .metric-tab")
+    expect(tabs).to_have_count(6)
+    tabs.nth(4).click()  # 顺序：全部, 增长, 活跃, 财务, 满意度, PMF
+    expect(page.locator("#metricChips .metric-chip")).to_have_count(4)
+    expect(page.locator("#metricChips")).to_contain_text("净推荐值 (NPS)")
+
+    # 选择 3 个后尝试选第 4 个 → 提示上限，仍为 3
+    chips = page.locator("#metricChips .metric-chip")
+    chips.nth(0).click()
+    chips.nth(1).click()
+    chips.nth(2).click()
+    expect(page.locator("#metricSelectionHint")).to_contain_text("已选 3/3")
+    page.evaluate(
+        """() => {
+          document.querySelectorAll('#metricChips .metric-chip')[3].click();
+        }"""
+    )
+    expect(page.locator("#metricSelectionHint")).to_contain_text("已选 3/3")
+
+    # 偏好记忆：刷新后（回到全部分类）选中状态恢复
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator("#metricChips .metric-chip")).to_have_count(22)
+    expect(page.locator("#metricChips .metric-chip.active")).to_have_count(3)
+
+    # 清空选择恢复初始态
+    page.locator("#metricResetBtn").click()
+    expect(page.locator("#metricChips .metric-chip.active")).to_have_count(0)
+
+
+def test_tc38_metric_analysis_missing_event_degrades(page, seeded_server):
+    """缺事件指标降级为『数据不足』且有值指标正常渲染（单块降级）。"""
+    _open_step5(page, seeded_server, SIM_B)
+
+    page.locator("#metricCatTabs .metric-tab").nth(0).click()  # 全部
+    chips = page.locator("#metricChips .metric-chip")
+    # 通过 title=metric_id 精确定位
+    page.locator("#metricChips .metric-chip[title='metric_id: nps_score']").click()
+    page.locator("#metricChips .metric-chip[title='metric_id: activation_rate']").click()
+    page.locator("#metricComputeBtn").click()
+
+    results = page.locator(".metric-result-block")
+    expect(results).to_have_count(2)
+
+    # SIM_B 无 NPS 事件 → 降级提示（来自引擎 warnings）
+    degraded = results.filter(has=page.locator(".metric-degraded"))
+    expect(degraded).to_have_count(1)
+    expect(degraded.first).to_contain_text("数据不足")
+    expect(degraded.first).to_contain_text("缺少事件类型")
+
+    # activation_rate：两组均有 register → 整体 100%
+    computed = results.filter(has_not=page.locator(".metric-degraded"))
+    expect(computed.first.locator(".metric-big-value")).to_have_text("100.0%")
+
+    # API 契约：缺 simulation_id → 400；模拟不存在 → 404
+    assert page.request.get(seeded_server + "/api/metrics/computed").status == 400
+    assert page.request.get(
+        seeded_server + "/api/metrics/computed?simulation_id=NOT-EXIST"
+    ).status == 404
+    assert page.request.get(
+        seeded_server + "/api/metrics/selector?simulation_id=NOT-EXIST"
+    ).status == 404
