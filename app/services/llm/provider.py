@@ -39,6 +39,10 @@ class LLMServerError(LLMError):
     """服务端错误（5xx）。"""
 
 
+class LLMConnectionError(LLMError):
+    """网络连接失败（可重试）。"""
+
+
 class LLMClientError(LLMError):
     """其他客户端错误（4xx 非 401/403/429）。"""
 

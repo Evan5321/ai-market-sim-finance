@@ -13,6 +13,15 @@
 </div>
 
 <div class="card p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <h5 class="card-title mb-0">连通性测试</h5>
+    <button type="button" class="btn btn-primary" id="llmTestBtn">测试当前厂商</button>
+  </div>
+  <p class="text-muted small mb-3">发送一次约 16 token 的最小请求，验证 API Key、模型与网络是否可用。</p>
+  <div id="llmTestResult" class="d-none" role="status" aria-live="polite"></div>
+</div>
+
+<div class="card p-4 mb-4">
   <h5 class="card-title mb-3">厂商状态</h5>
   <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -86,4 +95,56 @@
 
 <a href="/" class="btn btn-outline-secondary">&larr; 返回首页</a>
 <a href="/usage" class="btn btn-outline-primary ms-2">查看用量统计</a>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const button = document.getElementById("llmTestBtn");
+  const box = document.getElementById("llmTestResult");
+  if (!button || !box) return;
+
+  function showResult(kind, title, lines) {
+    box.className = "alert alert-" + kind;
+    box.textContent = "";
+    const heading = document.createElement("strong");
+    heading.textContent = title;
+    box.appendChild(heading);
+    lines.forEach(function (line) {
+      const div = document.createElement("div");
+      div.className = "small mt-1";
+      div.textContent = line;
+      box.appendChild(div);
+    });
+    box.classList.remove("d-none");
+  }
+
+  button.addEventListener("click", async function () {
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = "测试中…";
+    showResult("info", "正在发送测试请求…", ["请稍候，通常需要几秒到十几秒。"]);
+
+    try {
+      const resp = await fetch("/api/settings/llm/test", { method: "POST" });
+      const data = await resp.json();
+      if (data.ok) {
+        const lines = [
+          "厂商：" + data.vendor + " · 模型：" + data.model,
+          "耗时：" + data.latency_ms + " ms · 回复：" + (data.reply || "(空)"),
+        ];
+        if (data.usage) lines.push("Token 用量：" + data.usage.total_tokens);
+        showResult("success", "连通性正常", lines);
+      } else {
+        showResult("danger", "连通性失败", [data.error || "未知错误"]);
+      }
+    } catch (err) {
+      showResult("danger", "请求失败", [err.message]);
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  });
+})();
+</script>
 {% endblock %}

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from app.services.llm.provider import LLMError, LLMProvider, LLMResult
@@ -28,6 +28,8 @@ class BatchResult:
     total_prompt_tokens: int
     total_completion_tokens: int
     total_tokens: int
+    # 与任务下标对齐；失败任务为 None，供需要按批次映射分组的调用方使用
+    results_by_index: list[LLMResult | None] = field(default_factory=list)
 
     @property
     def success_count(self) -> int:
@@ -127,4 +129,5 @@ def batch_complete_detailed(
         total_prompt_tokens=total_prompt,
         total_completion_tokens=total_completion,
         total_tokens=total,
+        results_by_index=raw_results,
     )

@@ -34,6 +34,29 @@ def _check_pyecharts() -> bool:
     return _PYECHARTS_AVAILABLE
 
 
+def _render_fragment(chart) -> str:
+    """渲染为可嵌入页面的片段（div + 内联初始化脚本）。
+
+    pyecharts 的 ``render_embed()`` 会返回完整 HTML 文档（含 doctype/head/title），
+    直接嵌入页面会造成非法嵌套，并在每张图重复加载 echarts 脚本。
+    这里改为复用 ``chart_id`` / ``width`` / ``height`` 与导出的 option，
+    由页面统一引入一次 echarts 后初始化各图表。
+    """
+    chart_id = chart.chart_id
+    width = chart.width or "100%"
+    height = chart.height or "360px"
+    option = chart.dump_options_with_quotes().replace("</", "<\\/")
+    return (
+        f'<div id="{chart_id}" class="chart-container" '
+        f'style="width: {width}; height: {height};"></div>'
+        f"<script>(function () {{"
+        f'var chart_{chart_id} = echarts.init('
+        f'document.getElementById("{chart_id}"), "white", {{renderer: "canvas"}});'
+        f"chart_{chart_id}.setOption({option});"
+        f"}})();</script>"
+    )
+
+
 # ========== T4.4 核心图表 ==========
 
 def line_chart_overall_conversion(metrics: dict[str, Any]) -> str:
@@ -67,7 +90,7 @@ def line_chart_overall_conversion(metrics: dict[str, Any]) -> str:
             tooltip_opts=opts.TooltipOpts(trigger="axis"),
         )
     )
-    return line.render_embed()
+    return _render_fragment(line)
 
 
 def pie_chart_conversion_distribution(metrics: dict[str, Any]) -> str:
@@ -95,7 +118,7 @@ def pie_chart_conversion_distribution(metrics: dict[str, Any]) -> str:
             legend_opts=opts.LegendOpts(orient="vertical", pos_left="left"),
         )
     )
-    return pie.render_embed()
+    return _render_fragment(pie)
 
 
 def heatmap_attribute_conversion(cross_data: list[dict[str, Any]]) -> str:
@@ -162,7 +185,7 @@ def heatmap_attribute_conversion(cross_data: list[dict[str, Any]]) -> str:
             tooltip_opts=opts.TooltipOpts(formatter="{b}<br/>{a}: {c}%"),
         )
     )
-    return hm.render_embed()
+    return _render_fragment(hm)
 
 
 # ========== T4.5 补充图表 ==========
@@ -195,7 +218,7 @@ def bar_chart_group_metrics(metrics: dict[str, Any]) -> str:
             legend_opts=opts.LegendOpts(pos_bottom="0"),
         )
     )
-    return bar.render_embed()
+    return _render_fragment(bar)
 
 
 def funnel_chart_conversion_stage(metrics: dict[str, Any]) -> str:
@@ -231,7 +254,7 @@ def funnel_chart_conversion_stage(metrics: dict[str, Any]) -> str:
             legend_opts=opts.LegendOpts(pos_bottom="0"),
         )
     )
-    return funnel.render_embed()
+    return _render_fragment(funnel)
 
 
 def radar_chart_multi_dimension(metrics: dict[str, Any]) -> str:
@@ -270,7 +293,7 @@ def radar_chart_multi_dimension(metrics: dict[str, Any]) -> str:
             legend_opts=opts.LegendOpts(pos_bottom="0"),
         )
     )
-    return radar.render_embed()
+    return _render_fragment(radar)
 
 
 # ========== 批量渲染 ==========

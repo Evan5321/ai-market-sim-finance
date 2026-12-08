@@ -3,10 +3,11 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, session
 
 from app.config import Settings, get_settings
-from app.routes import api, assets, main
+from app.routes import api, assets, main, projects
+from app.services import test_project_service
 
 
 def create_app() -> Flask:
@@ -20,9 +21,17 @@ def create_app() -> Flask:
     app.config["SECRET_KEY"] = settings.secret_key
 
     # 注册蓝图
+    app.register_blueprint(projects.bp)
     app.register_blueprint(main.bp)
     app.register_blueprint(api.bp)
     app.register_blueprint(assets.bp)
+
+    @app.context_processor
+    def _inject_test_project():
+        """把所有页面共享的当前测试项目注入模板。"""
+        return {
+            "test_project": test_project_service.get(session.get("test_project_id"))
+        }
 
     _setup_logging(settings)
     app.logger.info("Flask 应用已启动，vendor=%s", settings.llm_default_vendor)

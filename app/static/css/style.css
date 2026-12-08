@@ -107,3 +107,27 @@ body {
   font-size: 2.5rem;
   margin-bottom: 12px;
 }
+
+/* ========== 测试项目自动保存状态栏 ========== */
+.autosave-bar {
+  border-color: #e5e7eb !important;
+}
+
+/* ========== 多行文本框自适应高度 ========== */
+textarea.auto-resize {
+  resize: none;
+  min-height: 80px;
+  max-height: 60vh;
+  overflow-y: hidden;
+  line-height: 1.5;
+  transition: height 0.15s ease;
+}
+
+textarea.auto-resize.is-capped {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+textarea.auto-resize.is-capped::-webkit-scrollbar {
+  display: none;
+}

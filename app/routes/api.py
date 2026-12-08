@@ -17,8 +17,58 @@ def health():
 # ---- 用户画像（Step 3）----
 @bp.post("/persona/generate")
 def persona_generate():
-    """生成用户画像（通过 Step 3 页面表单触发，此处保留 API 入口）。"""
-    raise NotImplementedError("请通过 /step3 页面生成画像")
+    """生成用户画像（JSON API，供脚本或外部调用）。"""
+    from app.config import get_settings
+    from app.models.project import Project
+    from app.services import storage_service
+    from app.services.llm.provider import LLMError, get_default_provider
+
+    data = request.get_json(silent=True) or {}
+
+    entry_type = data.get("entry_type", "build_product")
+    if entry_type not in ("build_product", "business_question"):
+        return jsonify({"error": "entry_type 仅支持 build_product / business_question"}), 400
+
+    project_input = data.get("project_input") or data.get("input") or {}
+    if not isinstance(project_input, dict):
+        return jsonify({"error": "project_input 必须是 JSON 对象"}), 400
+
+    attributes = data.get("attributes") or []
+    if not isinstance(attributes, list):
+        return jsonify({"error": "attributes 必须是数组"}), 400
+
+    try:
+        persona_count = int(data.get("persona_count", 10))
+    except (TypeError, ValueError):
+        persona_count = 10
+    persona_count = max(1, min(50, persona_count))
+
+    project = Project(
+        project_id=storage_service.new_id("PRJ"),
+        entry_type=entry_type,
+        input=project_input,
+        config={"measurement_model": data.get("measurement_model", "ab_test")},
+        llm_vendor=get_settings().llm_default_vendor,
+    )
+
+    try:
+        storage_service.save_json(
+            storage_service.project_path(project.project_id),
+            project.model_dump(mode="json"),
+        )
+        profile = PersonaService(provider=get_default_provider()).generate(
+            project,
+            persona_count=persona_count,
+            selected_attributes=[
+                str(item).strip() for item in attributes if str(item).strip()
+            ],
+        )
+    except LLMError as exc:
+        return jsonify({"error": f"LLM 调用失败: {exc}"}), 502
+    except Exception as exc:  # pragma: no cover - 防御性兜底
+        return jsonify({"error": str(exc)}), 500
+
+    return jsonify({"profile": profile.model_dump(mode="json")})
 
 
 @bp.get("/persona/list")
@@ -329,4 +379,56 @@ def llm_settings():
     return jsonify({
         "current_vendor": vendor,
         "vendors": vendor_status,
+    })
+
+
+@bp.post("/settings/llm/test")
+def llm_connectivity_test():
+    """对当前激活厂商发起一次最小请求，验证 Key / 模型 / 网络是否可用。"""
+    import time
+
+    from app.services.llm.provider import LLMError, get_default_provider
+
+    try:
+        provider = get_default_provider()
+    except Exception as exc:  # Key 未配置、厂商不支持等
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    started = time.perf_counter()
+    try:
+        result = provider.complete(
+            system="你是连通性测试助手。",
+            user="只回复两个字母：OK",
+            max_tokens=16,
+            temperature=0,
+        )
+    except LLMError as exc:
+        return jsonify({
+            "ok": False,
+            "vendor": provider.vendor,
+            "model": provider.model,
+            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "error": f"{type(exc).__name__}: {exc}",
+        }), 502
+    except Exception as exc:
+        return jsonify({
+            "ok": False,
+            "vendor": provider.vendor,
+            "model": provider.model,
+            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "error": str(exc),
+        }), 500
+
+    usage = getattr(result, "usage", None)
+    return jsonify({
+        "ok": True,
+        "vendor": provider.vendor,
+        "model": provider.model,
+        "latency_ms": int((time.perf_counter() - started) * 1000),
+        "reply": (result.text or "").strip()[:100],
+        "usage": {
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "total_tokens": usage.total_tokens,
+        } if usage else None,
     })

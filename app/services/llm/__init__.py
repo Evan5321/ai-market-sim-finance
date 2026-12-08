@@ -2,6 +2,7 @@
 
 from app.services.llm.provider import (
     LLMClientError,
+    LLMConnectionError,
     LLMError,
     LLMAuthError,
     LLMProvider,
@@ -34,6 +35,7 @@ __all__ = [
     "LLMRateLimitError",
     "LLMAuthError",
     "LLMServerError",
+    "LLMConnectionError",
     "LLMClientError",
     # Batch
     "batch_complete",

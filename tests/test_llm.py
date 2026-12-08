@@ -350,3 +350,57 @@ class TestErrorHandling:
         from app.services.llm.openai_provider import OpenAIProvider
         p = OpenAIProvider(api_key="k", model="m")
         assert p.max_retries == 2
+
+
+def test_env_example_uses_supported_deepseek_model():
+    """BUG-13 回归：示例配置不得使用 DeepSeek 不支持的模型名。"""
+    text = (Path(__file__).resolve().parents[1] / ".env.example").read_text(
+        encoding="utf-8"
+    )
+    assert "DEEPSEEK_MODEL=deepseek-flash" in text
+    assert "deepseek-v4.1-flash" not in text
+
+
+def test_connection_error_is_retried(monkeypatch):
+    """连接错误属于可重试错误，耗尽前应自动重试。"""
+    from app.services.llm.openai_provider import OpenAIProvider
+    from app.services.llm.provider import LLMConnectionError, LLMResult
+
+    provider = OpenAIProvider(api_key="k", model="m", max_retries=2)
+    calls = {"n": 0}
+
+    def fake_do_complete(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise LLMConnectionError("connection reset")
+        return LLMResult(text="OK")
+
+    monkeypatch.setattr(provider, "_do_complete", fake_do_complete)
+    monkeypatch.setattr("app.services.llm.openai_provider.time.sleep", lambda *_: None)
+
+    result = provider.complete(system="s", user="u")
+    assert result.text == "OK"
+    assert calls["n"] == 3
+
+
+def test_batch_detailed_preserves_task_indices():
+    """部分任务失败时，成功结果仍保留原始任务下标。"""
+    from app.services.llm.provider import LLMError
+
+    provider = FakeProvider()
+    original = provider.complete
+    state = {"n": 0}
+
+    def flaky(*, system, user, **kwargs):
+        state["n"] += 1
+        if state["n"] == 2:
+            raise LLMError("boom")
+        return original(system=system, user=user, **kwargs)
+
+    provider.complete = flaky  # type: ignore[assignment]
+    tasks = [{"system": "s", "user": f"u-{i}"} for i in range(3)]
+    result = batch_complete_detailed(provider, tasks, max_workers=1)
+
+    assert result.success_count == 2
+    assert result.error_count == 1
+    assert [r is not None for r in result.results_by_index] == [True, False, True]

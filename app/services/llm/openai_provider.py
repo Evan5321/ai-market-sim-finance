@@ -17,6 +17,7 @@ from typing import Any
 from app.services.llm.provider import (
     LLMAuthError,
     LLMClientError,
+    LLMConnectionError,
     LLMError,
     LLMProvider,
     LLMRateLimitError,
@@ -86,7 +87,7 @@ class OpenAIProvider(LLMProvider):
                     time.sleep(wait)
                 else:
                     raise
-            except (LLMTimeoutError, LLMServerError) as e:
+            except (LLMTimeoutError, LLMServerError, LLMConnectionError) as e:
                 last_error = e
                 if attempt < self.max_retries:
                     wait = 2**attempt
@@ -110,7 +111,7 @@ class OpenAIProvider(LLMProvider):
         temperature: float,
     ) -> LLMResult:
         """实际调用 OpenAI API。"""
-        from openai import APIError, APIStatusError, APITimeoutError
+        from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError
 
         client = self._create_client()
         try:
@@ -125,6 +126,8 @@ class OpenAIProvider(LLMProvider):
             )
         except APITimeoutError as e:
             raise LLMTimeoutError(f"请求超时: {e}") from e
+        except APIConnectionError as e:
+            raise LLMConnectionError(f"网络连接失败: {e}") from e
         except APIStatusError as e:
             code = e.status_code
             if code == 401 or code == 403:

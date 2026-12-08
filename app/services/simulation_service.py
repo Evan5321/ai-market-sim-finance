@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 # 默认分组用户数（未在配置中指定时使用）
 _DEFAULT_USERS_PER_GROUP = 10
 
+# 单次 LLM 调用最多生成的用户数，避免输出 JSON 被 max_tokens 截断
+MAX_USERS_PER_CALL = 10
+
 
 def _strip_markdown(text: str) -> str:
     """去除 LLM 输出中可能包裹的 markdown 代码块标记。"""
@@ -174,36 +177,40 @@ class SimulationService:
         )
         settings = get_settings()
 
-        # 3. 构造任务：每组每轮一个任务，user_id 全局连续
+        # 3. 构造任务：每组每轮按小批次拆分，避免单次输出过大导致 JSON 截断
         tasks: list[dict] = []
         task_meta: list[tuple[str, int, int]] = []  # (group_name, count, uid_start)
         uid_offset = 0
         for round_idx in range(rounds):
             for group in groups:
-                uid_start = uid_offset + 1
-                user_prompt = load_prompt(
-                    "simulation",
-                    experiment=experiment_text,
-                    metrics=metrics_text,
-                    persona_json=persona_json,
-                    user_count=str(group.count),
-                    group_name=group.name,
-                    group_label=group.label or group.name,
-                    group_description=group.description or "（无特殊说明）",
-                    uid_start=f"U-{uid_start:03d}",
-                )
-                tasks.append({
-                    "system": "你是消费者行为模拟引擎，请按要求输出 JSON 格式的行为序列。",
-                    "user": user_prompt,
-                    "max_tokens": settings.max_tokens_per_call,
-                    "temperature": 0.8,
-                })
-                task_meta.append((group.name, group.count, uid_start))
-                uid_offset += group.count
+                remaining = group.count
+                while remaining > 0:
+                    chunk_count = min(remaining, MAX_USERS_PER_CALL)
+                    uid_start = uid_offset + 1
+                    user_prompt = load_prompt(
+                        "simulation",
+                        experiment=experiment_text,
+                        metrics=metrics_text,
+                        persona_json=persona_json,
+                        user_count=str(chunk_count),
+                        group_name=group.name,
+                        group_label=group.label or group.name,
+                        group_description=group.description or "（无特殊说明）",
+                        uid_start=f"U-{uid_start:03d}",
+                    )
+                    tasks.append({
+                        "system": "你是消费者行为模拟引擎，请按要求输出 JSON 格式的行为序列。",
+                        "user": user_prompt,
+                        "max_tokens": settings.max_tokens_per_call,
+                        "temperature": 0.8,
+                    })
+                    task_meta.append((group.name, chunk_count, uid_start))
+                    uid_offset += chunk_count
+                    remaining -= chunk_count
 
         logger.info(
-            "[simulation] 模拟 %d 组 × %d 轮，共 %d 个用户，%d 个并发任务",
-            len(groups), rounds, uid_offset, len(tasks),
+            "[simulation] 模拟 %d 组 × %d 轮，共 %d 个用户，%d 个并发任务（每批最多 %d 人）",
+            len(groups), rounds, uid_offset, len(tasks), MAX_USERS_PER_CALL,
         )
 
         if self.provider is None:
@@ -212,27 +219,65 @@ class SimulationService:
         # 4. 并发调用
         batch_result = batch_complete_detailed(
             self.provider, tasks,
-            max_workers=self.max_workers,
+            max_workers=min(self.max_workers, 3),
             progress_cb=progress_cb,
         )
 
+        # 4.1 对失败批次补跑一次，降低瞬时连接错误造成的样本缺失
+        if batch_result.errors:
+            failed_indices = [index for index, _ in batch_result.errors]
+            logger.warning(
+                "[simulation] %d 个批次失败，开始补跑: %s",
+                len(failed_indices), failed_indices,
+            )
+            retry_tasks = [tasks[index] for index in failed_indices]
+            retry_result = batch_complete_detailed(
+                self.provider,
+                retry_tasks,
+                max_workers=min(self.max_workers, 2),
+            )
+            for offset, original_index in enumerate(failed_indices):
+                if offset < len(retry_result.results_by_index):
+                    batch_result.results_by_index[original_index] = (
+                        retry_result.results_by_index[offset]
+                    )
+            batch_result.total_prompt_tokens += retry_result.total_prompt_tokens
+            batch_result.total_completion_tokens += retry_result.total_completion_tokens
+            batch_result.total_tokens += retry_result.total_tokens
+            batch_result.results = [
+                result for result in batch_result.results_by_index if result is not None
+            ]
+            batch_result.errors = [
+                (index, message)
+                for index, message in batch_result.errors
+                if batch_result.results_by_index[index] is None
+            ]
+            logger.info(
+                "[simulation] 补跑完成：成功 %d 批，仍失败 %d 批",
+                len(retry_result.results), len(batch_result.errors),
+            )
+            if progress_cb:
+                progress_cb(len(tasks), len(tasks))
+
         # 记录用量
-        for i, result in enumerate(batch_result.results):
+        for index, result in enumerate(batch_result.results_by_index):
+            if result is None:
+                continue
             record_usage(
                 vendor=self.provider.vendor,
                 model=self.provider.model,
                 step="simulation",
                 result=result,
-                extra={"batch_index": i},
+                extra={"batch_index": index},
             )
 
-        # 5. 解析并合并
+        # 5. 解析并合并（按原始任务下标映射分组，避免失败批次导致错位）
         all_users: list[SimulatedUser] = []
         used_ids: set[str] = set()
-        for i, result in enumerate(batch_result.results):
-            if i >= len(task_meta):
+        for index, result in enumerate(batch_result.results_by_index):
+            if result is None or index >= len(task_meta):
                 continue
-            group_name, count, uid_start = task_meta[i]
+            group_name, count, uid_start = task_meta[index]
             users = _parse_users(result.text, count, group_name, uid_start)
             for user in users:
                 # 保证 user_id 全局唯一（LLM 偶发重复时加后缀）

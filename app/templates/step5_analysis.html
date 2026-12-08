@@ -1,11 +1,21 @@
 {% extends "base.html" %}
 {% block title %}Step 5 · 分析与建议{% endblock %}
+{% block head %}
+<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
+{% endblock %}
 {% block content %}
 <h3 class="mb-1">数据分析与建议</h3>
 <p class="text-muted mb-4">计算核心指标、生成可视化图表，并由 LLM 输出优化建议。</p>
 
 {% if error %}
 <div class="alert alert-danger">{{ error }}</div>
+{% endif %}
+
+{% if simulation_id %}
+<div class="alert alert-light border py-2 small mb-3" id="analysisDataSource">
+  当前分析数据：<code>{{ simulation_id }}</code>
+  {% if auto_selected %}<span class="text-muted">（未指定模拟数据，已自动选择最近一份）</span>{% endif %}
+</div>
 {% endif %}
 
 {% if not analysis %}

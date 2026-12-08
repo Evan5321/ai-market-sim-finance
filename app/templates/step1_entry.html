@@ -4,12 +4,13 @@
 <h3 class="mb-1">选择入口</h3>
 <p class="text-muted mb-4">选择你要模拟的工作流类型，系统将引导你完成 5 个步骤。</p>
 
-<form method="POST" action="/step2">
+<form method="POST" action="/step2" data-autosave="true">
   <div class="row g-3 mb-4">
     <!-- 构建虚拟产品 -->
     <div class="col-md-6">
       <label class="entry-card d-block cursor-pointer">
-        <input type="radio" name="entry" value="build_product" class="entry-radio d-none" checked>
+        <input type="radio" name="entry" value="build_product" class="entry-radio d-none"
+               {% if entry_type != 'business_question' %}checked{% endif %}>
         <div class="card h-100 entry-inner">
           <div class="card-body text-center p-4">
             <div class="display-5 text-primary mb-3">&#128230;</div>
@@ -24,7 +25,8 @@
     <!-- 提出商业问题 -->
     <div class="col-md-6">
       <label class="entry-card d-block cursor-pointer">
-        <input type="radio" name="entry" value="business_question" class="entry-radio d-none">
+        <input type="radio" name="entry" value="business_question" class="entry-radio d-none"
+               {% if entry_type == 'business_question' %}checked{% endif %}>
         <div class="card h-100 entry-inner">
           <div class="card-body text-center p-4">
             <div class="display-5 text-success mb-3">&#128202;</div>

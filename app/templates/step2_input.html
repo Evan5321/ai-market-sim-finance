@@ -4,25 +4,25 @@
 <h3 class="mb-1">输入与配置</h3>
 <p class="text-muted mb-4">根据选择的入口，填写产品参数或商业问题，并选择测算模型。</p>
 
-<form method="POST" action="/step3">
+<form method="POST" action="/step3" data-autosave="true">
   {% if show_build_product %}
     <div class="card p-4 mb-4">
       <h5 class="card-title mb-3">产品参数</h5>
       <div class="mb-3">
         <label class="form-label fw-bold">产品名称</label>
-        <input type="text" class="form-control" name="product_name" placeholder="例如：AI 记账助手">
+        <input type="text" class="form-control" name="product_name" value="{{ project_input.get('product_name', '') }}" placeholder="例如：AI 记账助手" required>
       </div>
       <div class="mb-3">
         <label class="form-label fw-bold">性能描述</label>
-        <textarea class="form-control" name="product_performance" rows="3" placeholder="描述产品性能、技术特点"></textarea>
+        <textarea class="form-control" name="product_performance" rows="3" placeholder="描述产品性能、技术特点" required>{{ project_input.get('product_performance', '') }}</textarea>
       </div>
       <div class="mb-3">
         <label class="form-label fw-bold">主要用途</label>
-        <input type="text" class="form-control" name="product_usage" placeholder="例如：个人记账、企业财务分析">
+        <input type="text" class="form-control" name="product_usage" value="{{ project_input.get('product_usage', '') }}" placeholder="例如：个人记账、企业财务分析" required>
       </div>
       <div class="mb-3">
         <label class="form-label fw-bold">特色卖点</label>
-        <textarea class="form-control" name="product_features" rows="3" placeholder="列出产品独特优势"></textarea>
+        <textarea class="form-control" name="product_features" rows="3" placeholder="列出产品独特优势">{{ project_input.get('product_features', '') }}</textarea>
       </div>
     </div>
   {% endif %}
@@ -32,11 +32,11 @@
       <h5 class="card-title mb-3">商业问题</h5>
       <div class="mb-3">
         <label class="form-label fw-bold">问题描述</label>
-        <textarea class="form-control" name="business_question" rows="3" placeholder="例如：免费试用期从7天延长至14天对用户留存率的影响"></textarea>
+        <textarea class="form-control" name="business_question" rows="3" placeholder="例如：免费试用期从7天延长至14天对用户留存率的影响" required>{{ project_input.get('business_question', '') }}</textarea>
       </div>
       <div class="mb-3">
         <label class="form-label fw-bold">假设陈述</label>
-        <textarea class="form-control" name="hypothesis" rows="2" placeholder="例如：延长试用期可提升用户留存率"></textarea>
+        <textarea class="form-control" name="hypothesis" rows="2" placeholder="例如：延长试用期可提升用户留存率">{{ project_input.get('hypothesis', '') }}</textarea>
       </div>
     </div>
   {% endif %}
@@ -46,14 +46,14 @@
     <div class="mb-3">
       <label class="form-label fw-bold">选择模型</label>
       <select class="form-select" name="measurement_model">
-        <option value="ab_test">A/B 测试</option>
-        <option value="before_after">前后对比测试</option>
-        <option value="multi_variate">多变量测试</option>
+        <option value="ab_test" {% if measurement_model == 'ab_test' %}selected{% endif %}>A/B 测试</option>
+        <option value="before_after" {% if measurement_model == 'before_after' %}selected{% endif %}>前后对比测试</option>
+        <option value="multi_variate" {% if measurement_model == 'multi_variate' %}selected{% endif %}>多变量测试</option>
       </select>
     </div>
   </div>
 
   <button type="submit" class="btn btn-primary">下一步：生成用户画像</button>
-  <a href="/" class="btn btn-outline-secondary mt-3">&larr; 上一步</a>
+  <a href="/step1" class="btn btn-outline-secondary mt-3">&larr; 上一步</a>
 </form>
 {% endblock %}

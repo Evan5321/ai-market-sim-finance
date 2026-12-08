@@ -46,8 +46,9 @@
 </form>
 {% endif %}
 
-<form method="POST" action="/step4" class="card p-4 mb-4">
+<form method="POST" action="/step4" class="card p-4 mb-4" id="simulationRunForm" data-autosave="true">
   <input type="hidden" name="profile_id" value="{{ session.get('reused_profile_id', '') }}">
+  <input type="hidden" name="measurement_model" value="{{ session.get('measurement_model', 'ab_test') }}">
   <div class="mb-3">
     <label class="form-label fw-bold">目标指标调查（来自 HEADS 框架）</label>
     <p class="text-muted small mb-2">选择你希望模拟中重点分析的数据指标，LLM 将按需生成对应的行为事件。</p>
@@ -239,6 +240,10 @@
           <span id="simProgressDetail">准备中...</span>
         </div>
       </div>
+      <div class="modal-footer justify-content-center d-none" id="simProgressActions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+        <a href="/step3" class="btn btn-primary">前往 Step 3 选择画像</a>
+      </div>
     </div>
   </div>
 </div>
@@ -250,7 +255,8 @@
 <script>
 // 模拟进度模态框 — 异步启动 + 轮询
 (function () {
-  const form = document.querySelector('form[action="/step4"]');
+  // 使用专用 id 绑定运行表单，避免页面已有结果时误绑定到上方的「继续复用」表单
+  const form = document.getElementById("simulationRunForm");
   if (!form) return;
 
   form.addEventListener("submit", async function (e) {
@@ -267,7 +273,7 @@
       project_id: "web",
       metrics: fd.getAll("metrics[]"),
       experiment: {
-        model: "ab_test",
+        model: fd.get("measurement_model") || "ab_test",
         hypothesis: fd.get("hypothesis") || "",
         groups: [
           { name: "A", label: fd.get("group_a") || "对照组", description: "基准方案", count: parseInt(fd.get("users_per_group") || "10") },
@@ -285,6 +291,7 @@
     const bar = document.getElementById("simProgressBar");
     const text = document.getElementById("simProgressText");
     const detail = document.getElementById("simProgressDetail");
+    const actions = document.getElementById("simProgressActions");
 
     function updateProgress(percent, msg) {
       bar.style.width = percent + "%";
@@ -292,6 +299,18 @@
       text.textContent = Math.round(percent) + "%";
       if (msg) detail.textContent = msg;
     }
+
+    function showFailure(message) {
+      updateProgress(0, message);
+      if (actions) actions.classList.remove("d-none");
+    }
+
+    // 缺少画像时直接给出可操作提示，避免按钮表现为"点了没反应"
+    if (!payload.profile_id) {
+      showFailure("请先在 Step 3 生成或复用用户画像。");
+      return;
+    }
+    if (actions) actions.classList.add("d-none");
 
     try {
       // 启动异步模拟
@@ -325,8 +344,8 @@
         await new Promise(r => setTimeout(r, 800));
       }
     } catch (err) {
-      updateProgress(0, "错误: " + err.message);
-      setTimeout(() => modal.hide(), 3000);
+      // 保留弹窗与错误信息，并提供前往 Step 3 的入口，不再自动关闭
+      showFailure("错误: " + err.message);
     }
   });
 })();

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}测试项目管理{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+  <div>
+    <h3 class="mb-1">测试项目管理</h3>
+    <p class="text-muted mb-0">每个测试项目独立保存完整流程、输入内容与模拟产物，可随时继续或导出。</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/step1" class="btn btn-outline-primary">快速开始</a>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newProjectModal">
+      新建测试项目
+    </button>
+  </div>
+</div>
+
+{% if not projects %}
+<div class="placeholder-box text-center py-5">
+  <div class="placeholder-icon">&#128193;</div>
+  <h5 class="mt-2">还没有测试项目</h5>
+  <p class="text-muted mb-3">新建一个项目，或直接点击“快速开始”进入 5 步流程。</p>
+  <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newProjectModal">
+    新建第一个测试项目
+  </button>
+</div>
+{% else %}
+<div class="row g-3">
+  {% for p in projects %}
+  <div class="col-md-6 col-xl-4">
+    <div class="card h-100 shadow-sm {% if p.project_id == active_id %}border-primary{% endif %}">
+      <div class="card-body d-flex flex-column">
+        <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+          <h5 class="card-title mb-0 text-truncate" title="{{ p.name }}">{{ p.name }}</h5>
+          <span class="badge {% if p.status == 'completed' %}text-bg-success{% elif p.status == 'in_progress' %}text-bg-primary{% else %}text-bg-secondary{% endif %}">
+            {{ p.status_label }}
+          </span>
+        </div>
+        {% if p.description %}
+        <p class="text-muted small mb-2">{{ p.description }}</p>
+        {% endif %}
+        <div class="small text-muted mb-1">当前步骤：{{ p.current_step }}. {{ p.step_label }}</div>
+        <div class="small text-muted mb-3">最近保存：{{ p.updated_at[:16].replace('T', ' ') }}</div>
+        <div class="mt-auto d-flex gap-2">
+          <a href="{{ url_for('projects.open_project', project_id=p.project_id) }}" class="btn btn-sm btn-primary flex-grow-1">打开</a>
+          <a href="{{ url_for('projects.export', project_id=p.project_id) }}" class="btn btn-sm btn-outline-secondary">导出</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="modal fade" id="newProjectModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="POST" action="{{ url_for('projects.create') }}" id="newProjectForm">
+        <div class="modal-header">
+          <h5 class="modal-title">新建测试项目</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label fw-bold">项目名称 <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" name="name" id="newProjectName" maxlength="80"
+                   placeholder="例如：AI 记账助手 2026Q4 验证" required>
+          </div>
+          <div class="mb-0">
+            <label class="form-label fw-bold">项目描述</label>
+            <textarea class="form-control" name="description" id="newProjectDescription" rows="3"
+                      placeholder="可选：记录本次测试的目标、假设或备注"></textarea>
+          </div>
+          <div class="form-text mt-2">创建后会从 Step 1 开始，所有输入会自动保存。</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+          <button type="submit" class="btn btn-primary">创建并开始</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const key = "tp:new:draft";
+  const form = document.getElementById("newProjectForm");
+  const name = document.getElementById("newProjectName");
+  const description = document.getElementById("newProjectDescription");
+  if (!form || !name || !description) return;
+
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) || "null");
+    if (draft) {
+      name.value = draft.name || "";
+      description.value = draft.description || "";
+    }
+  } catch (err) { /* 忽略损坏的草稿 */ }
+
+  function saveDraft() {
+    localStorage.setItem(key, JSON.stringify({
+      name: name.value,
+      description: description.value
+    }));
+  }
+  name.addEventListener("input", saveDraft);
+  description.addEventListener("input", saveDraft);
+  form.addEventListener("submit", function () {
+    localStorage.removeItem(key);
+  });
+})();
+</script>
+{% endblock %}

@@ -27,13 +27,13 @@ class Settings(BaseSettings):
     llm_default_vendor: str = "deepseek"
     max_workers: int = 5      # 并发批量调用数
     max_retries: int = 2      # LLM 调用重试次数
-    max_tokens_per_call: int = 4096
+    max_tokens_per_call: int = 16384
     request_timeout: int = 120  # 秒
     token_budget_usd: float = 10.0  # 每次运行的 Token 预算上限（美元）
 
     # ---- DeepSeek 官方平台（默认主模型）----
     deepseek_api_key: str = Field(default="", validation_alias="DEEPSEEK_API_KEY")
-    deepseek_model: str = Field(default="deepseek-v4-flash", validation_alias="DEEPSEEK_MODEL")
+    deepseek_model: str = Field(default="deepseek-flash", validation_alias="DEEPSEEK_MODEL")
     deepseek_base_url: str = Field(default="https://api.deepseek.com", validation_alias="DEEPSEEK_BASE_URL")
 
     # ---- 硅基流动 SiliconFlow ----

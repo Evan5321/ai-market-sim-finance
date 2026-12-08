@@ -168,19 +168,23 @@ class PersonaService:
         )
 
         # 记录用量
-        for i, result in enumerate(batch_result.results):
+        for index, result in enumerate(batch_result.results_by_index):
+            if result is None:
+                continue
             record_usage(
                 vendor=self.provider.vendor,
                 model=self.provider.model,
                 step="persona_generation",
                 result=result,
-                extra={"batch_index": i},
+                extra={"batch_index": index},
             )
 
-        # 解析并合并
+        # 解析并合并（按原始任务下标映射批次，避免失败批次导致错位）
         all_personas: list[Persona] = []
-        for i, result in enumerate(batch_result.results):
-            start, count = batches[i] if i < len(batches) else (0, 0)
+        for index, result in enumerate(batch_result.results_by_index):
+            if result is None:
+                continue
+            start, count = batches[index] if index < len(batches) else (0, 0)
             personas = _parse_personas(result.text, count)
             # 确保 user_id 唯一且递增
             for j, p in enumerate(personas):
